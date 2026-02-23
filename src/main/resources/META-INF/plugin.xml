@@ -1,0 +1,25 @@
+<idea-plugin>
+    <id>com.spr.intellijmcp</id>
+    <name>IntelliJ MCP</name>
+    <vendor email="gaurav.guleria@sprinklr.com">Gaurav Guleria</vendor>
+    <description>
+        Adds project commands, a right-sidebar tool window, and a localhost command server.
+    </description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.java</depends>
+    <depends>JUnit</depends>
+    <depends>org.jetbrains.plugins.gradle</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <applicationService serviceImplementation="com.spr.intellijmcp.core.facade.IdeApi"/>
+        <applicationService serviceImplementation="com.spr.intellijmcp.remote.RemoteCommandServerService"/>
+        <postStartupActivity implementation="com.spr.intellijmcp.startup.PluginStartupActivity"/>
+        <toolWindow
+                id="MCP Actions"
+                anchor="right"
+                icon="/icons/bongocat.svg"
+                factoryClass="com.spr.intellijmcp.toolwindow.McpActionsToolWindowFactory"/>
+    </extensions>
+
+</idea-plugin>
