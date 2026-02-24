@@ -42,7 +42,7 @@ intellijPlatform {
         name = providers.gradleProperty("pluginName")
         version = providers.gradleProperty("pluginVersion")
         ideaVersion {
-            sinceBuild = "252"
+            sinceBuild = "242"
         }
     }
 }
