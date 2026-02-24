@@ -11,7 +11,27 @@ An IntelliJ plugin that exposes IDE capabilities (build, test, code intelligence
 - **Async Task Model** -- all operations are non-blocking; submit a command, get a task ID, poll for completion.
 - **IDE Tool Window** -- a right-side panel with dedicated sections for build, test, and LSP actions, plus a live task list.
 
-## Getting Started
+## Setup
+
+Download `setup.sh` from this repository and run:
+
+```bash
+bash setup.sh
+```
+
+The script will walk you through downloading artifacts, setting up the Python MCP bridge, configuring Cursor, and installing the IntelliJ plugin.
+
+### Plugin installation without restarting IntelliJ
+
+When prompted, you can skip automatic plugin installation to avoid killing running IntelliJ instances. Instead, install manually from within the IDE:
+
+**Settings → Plugins → ⚙ → Install Plugin from Disk...** and select the plugin zip path shown by the script.
+
+### Using Cursor with IntelliJ
+
+When prompted during setup, say **yes** to install the Cursor CLI. This gives you `cursor` and `agent` commands in your terminal. You can run `agent` directly from IntelliJ's built-in terminal to get the full Cursor AI agent experience alongside your IDE. For the best workflow, move the IntelliJ terminal panel to the top-right so it sits side-by-side with the editor.
+
+## Development
 
 After cloning, the Gradle wrapper jar must be fetched (it cannot be committed due to GitLab push rules):
 
