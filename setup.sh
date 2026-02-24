@@ -78,16 +78,8 @@ info "Install directory: $INSTALL_DIR"
 # ── Step 1: Download from Nexus ──────────────────────────────────────
 step "1/5  Download artifacts from Nexus"
 
-echo ""
-printf "${YELLOW}Nexus credentials:${NC}\n"
-read -rp "  Username: " NEXUS_USER
-read -rsp "  Password: " NEXUS_PASS
-echo ""
-
-if [[ -z "$NEXUS_USER" || -z "$NEXUS_PASS" ]]; then
-    err "Username and password must not be empty."
-    exit 1
-fi
+NEXUS_USER=repouser
+NEXUS_PASS=5fPtTY7OAaUd
 
 info "Downloading $ARTIFACT_ZIP ..."
 HTTP_CODE=$(curl -s -w "%{http_code}" \
@@ -185,7 +177,7 @@ fi
 INSTALLED=0
 
 echo ""
-printf "${YELLOW}The plugin can be installed automatically, but this requires IntellIJ Restart + Rebuild .${NC}\n"
+printf "${YELLOW}The plugin can be installed automatically, but this requires IntellIJ restart + full rebuild. ${NC}\n"
 read -rp "Auto-install the IntelliJ plugin? [y/N]: " AUTO_INSTALL_PLUGIN
 
 if [[ "$AUTO_INSTALL_PLUGIN" =~ ^[Yy]$ ]]; then

@@ -23,7 +23,7 @@ The script will walk you through downloading artifacts, setting up the Python MC
 
 ### Plugin installation without restarting IntelliJ
 
-When prompted, you can skip automatic plugin installation to avoid killing running IntelliJ instances. Instead, install manually from within the IDE:
+When prompted, you can skip automatic plugin installation to avoid restarting IntelliJ & needing a full rebuild. Instead, install manually from within the IDE:
 
 **Settings → Plugins → ⚙ → Install Plugin from Disk...** and select the plugin zip path shown by the script.
 
