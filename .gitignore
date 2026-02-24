@@ -1,10 +1,15 @@
-.gradle
-build
-out
-.idea
+.gradle/
+build/
+out/
+bin/
+.idea/
+.intellijPlatform/
 
 # Gradle wrapper binary (prohibited by GitLab)
 gradle/wrapper/gradle-wrapper.jar
 
-# IntelliJ plugin sandbox created by runIde
-.intellijPlatform
+# OS/editor/Python generated files
+.DS_Store
+.pycache/
+__pycache__/
+*.pyc

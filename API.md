@@ -9,7 +9,7 @@ Base URL: `http://127.0.0.1:9998`
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/commands/build`
 - **Behavior:** Submits a build task and returns immediately.
-- **Optional query params:**
+- **Required query params:**
   - `projectPath` (or `basePath`): absolute IntelliJ project base path.
 
 ### 2) Trigger Rebuild
@@ -17,7 +17,7 @@ Base URL: `http://127.0.0.1:9998`
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/commands/rebuild`
 - **Behavior:** Submits a rebuild task and returns immediately. Rebuild implicitly applies configured dependency fixes (`project.<name>.deps`) before invoking IntelliJ rebuild.
-- **Optional query params:**
+- **Required query params:**
   - `projectPath` (or `basePath`): absolute IntelliJ project base path.
 
 ### 3) Trigger Gradle Tasks
@@ -25,7 +25,7 @@ Base URL: `http://127.0.0.1:9998`
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/commands/tasks/run`
 - **Behavior:** Submits configured Gradle tasks (from config) using IntelliJ-managed Gradle runner.
-- **Optional query params:**
+- **Required query params:**
   - `projectPath` (or `basePath`): absolute IntelliJ project base path.
 
 ### 4) Trigger JUnit Test
@@ -36,13 +36,12 @@ Base URL: `http://127.0.0.1:9998`
   - `target=<fullyQualifiedClassName>`
   - `target=<fullyQualifiedClassName#methodName>`
   - `class=<fullyQualifiedClassName>&method=<methodName>`
-- **Optional query params:**
+- **Required query params:**
   - `projectPath` (or `basePath`): absolute IntelliJ project base path.
 
 Notes:
 - `target` format supports `ClassName#methodName`.
 - If using `#` inside URLs, encode it as `%23`.
-- If multiple projects are open and `projectPath`/`basePath` is omitted, submit endpoints return `409 Conflict`.
 
 ### 5) Trigger JUnit Test With Coverage
 
@@ -53,7 +52,6 @@ Notes:
   - `target=<fullyQualifiedClassName#methodName>`
   - `class=<fullyQualifiedClassName>&method=<methodName>`
   - `packages=<commaSeparatedPackagePrefixes>`
-- **Optional query params:**
   - `projectPath` (or `basePath`): absolute IntelliJ project base path.
 
 Behavior:
@@ -92,12 +90,11 @@ Status codes:
 - **Required query params (one of):**
   - `fqcns=<fqcn1,fqcn2,...>` (comma and/or whitespace separated)
   - `fqcn=<singleFqcn>`
-- **Optional query params:**
+- **Required query params:**
   - `projectPath` (or `basePath`): absolute IntelliJ project base path.
 
 Notes:
 - This lookup does **not** create queued tasks.
-- If multiple projects are open and `projectPath`/`basePath` is omitted, returns `409 Conflict`.
 
 Example:
 `/api/v1/queries/classpaths?fqcns=com.spr.intellijmcp.core.facade.IdeApi,com.example.MissingClass`
@@ -111,12 +108,11 @@ Example:
   - `fqcn=<fullyQualifiedClassName>`
   - `name=<fullyQualifiedClassName>`
   - `class=<fullyQualifiedClassName>`
-- **Optional query params:**
+- **Required query params:**
   - `projectPath` (or `basePath`): absolute IntelliJ project base path.
 
 Notes:
 - Uses IntelliJ symbol indexes (`ClassInheritorsSearch`) and does **not** create queued tasks.
-- If multiple projects are open and `projectPath`/`basePath` is omitted, returns `409 Conflict`.
 
 Example:
 `/api/v1/queries/implementations?fqcn=com.spr.intellijmcp.core.facade.IdeApi`
@@ -129,8 +125,9 @@ Example:
 - **Required query params (one of):**
   - `fqcns=<fqcn1,fqcn2,...>` (comma and/or whitespace separated)
   - `fqcn=<singleFqcn>`
-- **Optional query params:**
+- **Required query params:**
   - `projectPath` (or `basePath`): absolute IntelliJ project base path.
+- **Optional query params:**
   - `includeWarnings` (`true`/`false`, default `false`)
 
 Response entries contain:
@@ -153,8 +150,9 @@ Response entries contain:
   - Method (name only): `com.example.MyType#doWork`
   - Method overload: `com.example.MyType#doWork(java.lang.String,int)`
   - Constructor overload: `com.example.MyType(java.lang.String,java.lang.Object[])`
-- **Optional query params:**
+- **Required query params:**
   - `projectPath` (or `basePath`): absolute IntelliJ project base path.
+- **Optional query params:**
   - `limit` (default `200`)
   - `offset` (default `0`)
 
@@ -168,7 +166,22 @@ Notes:
 - If only `class#method` is provided, first matching method is used.
 - For `class=<fqcn>&method=<name>`, you can optionally pass `params=<type1,type2,...>` for overload selection.
 
-### 12) Cancel Queued Task
+### 12) Check Project Operability (Remote MCPs)
+
+- **Method:** `GET` or `POST`
+- **Path:** `/api/v1/projects/is-running`
+- **Behavior:** Checks whether the given project path is currently operable by a running IntelliJ instance.
+- **Required query params:**
+  - `projectPath` (or `basePath`): absolute IntelliJ project base path.
+
+Response:
+- `projectPath`: normalized input path.
+- `isRunning`: `true` when an open, non-disposed IntelliJ project matches the path; otherwise `false`.
+
+Example:
+`/api/v1/projects/is-running?projectPath=/Users/me/repos/my-project`
+
+### 13) Cancel Queued Task
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/tasks/<taskId>:cancel`
@@ -194,7 +207,7 @@ Command submission and task status endpoints return JSON payloads with:
 - `state` (`QUEUED`, `RUNNING`, `SUCCEEDED`, `FAILED`, `CANCELLED`)
 - `done` (boolean)
 - `project`
-- `projectPath` (nullable absolute project base path)
+- `projectPath` (absolute project base path)
 - `target` (nullable)
 - `statusMessage`
 - `createdAt`, `startedAt`, `finishedAt`

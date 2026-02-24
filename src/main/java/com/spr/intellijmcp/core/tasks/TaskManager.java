@@ -25,9 +25,7 @@ public final class TaskManager {
     private final TaskStore taskStore;
     private final Map<String, TaskRecord> taskById = new ConcurrentHashMap<>();
     private final Map<String, Consumer<TaskContext>> taskStarterById = new ConcurrentHashMap<>();
-    private final ArrayDeque<String> pendingTaskIds = new ArrayDeque<>();
-    private final Object queueLock = new Object();
-    private @Nullable String activeTaskId;
+    private final Map<String, ProjectQueue> queuesByProjectKey = new ConcurrentHashMap<>();
 
     public TaskManager(@NotNull TaskStore taskStore) {
         this.taskStore = taskStore;
@@ -95,12 +93,13 @@ public final class TaskManager {
             throw new IllegalArgumentException("Task not found: " + taskId);
         }
 
-        synchronized (queueLock) {
-            if (taskId.equals(activeTaskId)) {
+        ProjectQueue queue = getOrCreateQueue(task.projectKey);
+        synchronized (queue.lock) {
+            if (taskId.equals(queue.activeTaskId)) {
                 throw new IllegalStateException("Task is already running and cannot be cancelled: " + taskId);
             }
 
-            if (!pendingTaskIds.remove(taskId)) {
+            if (!queue.pendingTaskIds.remove(taskId)) {
                 TaskState currentState = task.state;
                 if (currentState == TaskState.RUNNING) {
                     throw new IllegalStateException("Task is already running and cannot be cancelled: " + taskId);
@@ -223,12 +222,14 @@ public final class TaskManager {
         @Nullable String target
     ) {
         String taskId = UUID.randomUUID().toString();
+        String projectPath = normalizeProjectPath(project.getBasePath());
         TaskStore.TaskPaths taskPaths = taskStore.resolvePaths(project, taskId);
         TaskRecord task = new TaskRecord(
             taskId,
             taskType,
             project.getName(),
-            normalizeProjectPath(project.getBasePath()),
+            projectPath,
+            deriveProjectKey(projectPath),
             target,
             Instant.now().toString(),
             taskPaths.statusFile(),
@@ -241,11 +242,12 @@ public final class TaskManager {
     }
 
     private void enqueueTask(@NotNull TaskRecord task, @NotNull Consumer<TaskContext> starter) {
+        ProjectQueue queue = getOrCreateQueue(task.projectKey);
         boolean shouldSchedule;
-        synchronized (queueLock) {
-            pendingTaskIds.addLast(task.taskId);
+        synchronized (queue.lock) {
+            queue.pendingTaskIds.addLast(task.taskId);
             taskStarterById.put(task.taskId, starter);
-            shouldSchedule = activeTaskId == null;
+            shouldSchedule = queue.activeTaskId == null;
             if (!shouldSchedule) {
                 synchronized (task) {
                     task.statusMessage = "Queued. Waiting for running task to finish.";
@@ -254,21 +256,21 @@ public final class TaskManager {
             }
         }
         if (shouldSchedule) {
-            scheduleNextTask();
+            scheduleNextTask(queue);
         }
     }
 
-    private void scheduleNextTask() {
+    private void scheduleNextTask(@NotNull ProjectQueue queue) {
         String taskIdToStart;
-        synchronized (queueLock) {
-            if (activeTaskId != null) {
+        synchronized (queue.lock) {
+            if (queue.activeTaskId != null) {
                 return;
             }
-            taskIdToStart = pendingTaskIds.pollFirst();
+            taskIdToStart = queue.pendingTaskIds.pollFirst();
             if (taskIdToStart == null) {
                 return;
             }
-            activeTaskId = taskIdToStart;
+            queue.activeTaskId = taskIdToStart;
         }
 
         Consumer<TaskContext> starter = taskStarterById.remove(taskIdToStart);
@@ -291,22 +293,35 @@ public final class TaskManager {
     }
 
     private void onTaskTerminal(@NotNull String taskId) {
+        TaskRecord task = taskById.get(taskId);
+        if (task == null) {
+            return;
+        }
+        ProjectQueue queue = getOrCreateQueue(task.projectKey);
         boolean shouldScheduleNext = false;
-        synchronized (queueLock) {
-            if (taskId.equals(activeTaskId)) {
-                activeTaskId = null;
+        synchronized (queue.lock) {
+            if (taskId.equals(queue.activeTaskId)) {
+                queue.activeTaskId = null;
                 shouldScheduleNext = true;
             } else {
-                pendingTaskIds.remove(taskId);
+                queue.pendingTaskIds.remove(taskId);
             }
         }
         if (shouldScheduleNext) {
-            scheduleNextTask();
+            scheduleNextTask(queue);
         }
     }
 
     private void persist(@NotNull TaskRecord task) {
         taskStore.persistStatus(task.statusFile, task.snapshot());
+    }
+
+    private @NotNull ProjectQueue getOrCreateQueue(@NotNull String projectKey) {
+        return queuesByProjectKey.computeIfAbsent(projectKey, k -> new ProjectQueue());
+    }
+
+    private static @NotNull String deriveProjectKey(@Nullable String projectPath) {
+        return projectPath != null ? projectPath : "__unknown__";
     }
 
     private static @Nullable String normalizeProjectPath(@Nullable String rawPath) {
@@ -353,11 +368,18 @@ public final class TaskManager {
         }
     }
 
+    private static final class ProjectQueue {
+        private final Object lock = new Object();
+        private final ArrayDeque<String> pendingTaskIds = new ArrayDeque<>();
+        private @Nullable String activeTaskId;
+    }
+
     private static final class TaskRecord {
         private final String taskId;
         private final TaskType taskType;
         private final String projectName;
         private final @Nullable String projectPath;
+        private final String projectKey;
         private final @Nullable String target;
         private final String createdAt;
         private final Path statusFile;
@@ -373,6 +395,7 @@ public final class TaskManager {
             @NotNull TaskType taskType,
             @NotNull String projectName,
             @Nullable String projectPath,
+            @NotNull String projectKey,
             @Nullable String target,
             @NotNull String createdAt,
             @NotNull Path statusFile,
@@ -382,6 +405,7 @@ public final class TaskManager {
             this.taskType = taskType;
             this.projectName = projectName;
             this.projectPath = projectPath;
+            this.projectKey = projectKey;
             this.target = target;
             this.createdAt = createdAt;
             this.statusFile = statusFile;

@@ -19,16 +19,18 @@ from mcp.server.fastmcp import FastMCP
 
 SERVER_NAME = "intellij"
 BASE_URL = os.getenv("INTELLIJ_MCP_BASE_URL", "http://127.0.0.1:9998").rstrip("/")
-DEFAULT_PROJECT_PATH = os.getenv("INTELLIJ_MCP_DEFAULT_PROJECT_PATH", "").strip() or None
 HTTP_TIMEOUT_SECONDS = float(os.getenv("INTELLIJ_MCP_TIMEOUT_SECONDS", "120"))
 
 mcp = FastMCP(SERVER_NAME)
 
 
-def _effective_project_path(project_path: Optional[str]) -> Optional[str]:
-    if project_path and project_path.strip():
-        return project_path.strip()
-    return DEFAULT_PROJECT_PATH
+def _require_project_path(project_path: str) -> str:
+    if project_path is None:
+        raise ValueError("projectPath is required.")
+    normalized = project_path.strip()
+    if not normalized:
+        raise ValueError("projectPath is required.")
+    return normalized
 
 
 def _normalize_fqcns(fqcns: List[str]) -> List[str]:
@@ -131,11 +133,8 @@ def _http_call(
         "Returns a task snapshot; poll with intellij_get_task."
     )
 )
-def intellij_build(projectPath: Optional[str] = None) -> Any:
-    params: List[Tuple[str, Any]] = []
-    resolved_project_path = _effective_project_path(projectPath)
-    if resolved_project_path:
-        params.append(("projectPath", resolved_project_path))
+def intellij_build(projectPath: str) -> Any:
+    params: List[Tuple[str, Any]] = [("projectPath", _require_project_path(projectPath))]
     return _http_call("/api/v1/commands/build", params=params, method="GET")
 
 
@@ -146,11 +145,8 @@ def intellij_build(projectPath: Optional[str] = None) -> Any:
         "Returns a task snapshot; poll with intellij_get_task."
     )
 )
-def intellij_rebuild(projectPath: Optional[str] = None) -> Any:
-    params: List[Tuple[str, Any]] = []
-    resolved_project_path = _effective_project_path(projectPath)
-    if resolved_project_path:
-        params.append(("projectPath", resolved_project_path))
+def intellij_rebuild(projectPath: str) -> Any:
+    params: List[Tuple[str, Any]] = [("projectPath", _require_project_path(projectPath))]
     return _http_call("/api/v1/commands/rebuild", params=params, method="GET")
 
 
@@ -160,11 +156,8 @@ def intellij_rebuild(projectPath: Optional[str] = None) -> Any:
         "Returns a task snapshot; poll with intellij_get_task."
     )
 )
-def intellij_gradle_tasks(projectPath: Optional[str] = None) -> Any:
-    params: List[Tuple[str, Any]] = []
-    resolved_project_path = _effective_project_path(projectPath)
-    if resolved_project_path:
-        params.append(("projectPath", resolved_project_path))
+def intellij_gradle_tasks(projectPath: str) -> Any:
+    params: List[Tuple[str, Any]] = [("projectPath", _require_project_path(projectPath))]
     return _http_call("/api/v1/commands/tasks/run", params=params, method="GET")
 
 
@@ -174,15 +167,15 @@ def intellij_gradle_tasks(projectPath: Optional[str] = None) -> Any:
         "target format: com.example.MyTest or com.example.MyTest#method."
     )
 )
-def intellij_run_test(target: str, projectPath: Optional[str] = None) -> Any:
+def intellij_run_test(target: str, projectPath: str) -> Any:
     normalized_target = target.strip()
     if not normalized_target:
         raise ValueError("target is required.")
 
-    params: List[Tuple[str, Any]] = [("target", normalized_target)]
-    resolved_project_path = _effective_project_path(projectPath)
-    if resolved_project_path:
-        params.append(("projectPath", resolved_project_path))
+    params: List[Tuple[str, Any]] = [
+        ("target", normalized_target),
+        ("projectPath", _require_project_path(projectPath)),
+    ]
     return _http_call("/api/v1/commands/tests/run", params=params, method="GET")
 
 
@@ -196,7 +189,7 @@ def intellij_run_test(target: str, projectPath: Optional[str] = None) -> Any:
 def intellij_run_test_coverage(
     target: str,
     packages: List[str],
-    projectPath: Optional[str] = None,
+    projectPath: str,
 ) -> Any:
     normalized_target = target.strip()
     if not normalized_target:
@@ -209,10 +202,8 @@ def intellij_run_test_coverage(
     params: List[Tuple[str, Any]] = [
         ("target", normalized_target),
         ("packages", ",".join(normalized_packages)),
+        ("projectPath", _require_project_path(projectPath)),
     ]
-    resolved_project_path = _effective_project_path(projectPath)
-    if resolved_project_path:
-        params.append(("projectPath", resolved_project_path))
     return _http_call("/api/v1/commands/tests/coverage", params=params, method="GET")
 
 
@@ -264,33 +255,41 @@ def intellij_cancel_task(taskId: str) -> Any:
 
 @mcp.tool(
     description=(
+        "Check whether a given projectPath is currently operable in a running IntelliJ instance."
+    )
+)
+def intellij_is_running(projectPath: str) -> Any:
+    params: List[Tuple[str, Any]] = [("projectPath", _require_project_path(projectPath))]
+    return _http_call("/api/v1/projects/is-running", params=params, method="GET")
+
+
+@mcp.tool(
+    description=(
         "Resolve FQCNs to relative source paths inside the IntelliJ project."
     )
 )
-def intellij_lookup_classpaths(fqcns: List[str], projectPath: Optional[str] = None) -> Any:
+def intellij_lookup_classpaths(fqcns: List[str], projectPath: str) -> Any:
     normalized_fqcns = _normalize_fqcns(fqcns)
     if not normalized_fqcns:
         raise ValueError("fqcns must contain at least one fully-qualified class name.")
 
     params: List[Tuple[str, Any]] = [("fqcn", fqcn) for fqcn in normalized_fqcns]
-    resolved_project_path = _effective_project_path(projectPath)
-    if resolved_project_path:
-        params.append(("projectPath", resolved_project_path))
+    params.append(("projectPath", _require_project_path(projectPath)))
     return _http_call("/api/v1/queries/classpaths", params=params, method="GET")
 
 
 @mcp.tool(
     description="Find implementation/subclass locations for a fully-qualified class name."
 )
-def intellij_find_implementations(fqcn: str, projectPath: Optional[str] = None) -> Any:
+def intellij_find_implementations(fqcn: str, projectPath: str) -> Any:
     normalized_fqcn = fqcn.strip()
     if not normalized_fqcn:
         raise ValueError("fqcn is required.")
 
-    params: List[Tuple[str, Any]] = [("fqcn", normalized_fqcn)]
-    resolved_project_path = _effective_project_path(projectPath)
-    if resolved_project_path:
-        params.append(("projectPath", resolved_project_path))
+    params: List[Tuple[str, Any]] = [
+        ("fqcn", normalized_fqcn),
+        ("projectPath", _require_project_path(projectPath)),
+    ]
     return _http_call("/api/v1/queries/implementations", params=params, method="GET")
 
 
@@ -302,8 +301,8 @@ def intellij_find_implementations(fqcn: str, projectPath: Optional[str] = None) 
 )
 def intellij_find_lints(
     fqcns: List[str],
+    projectPath: str,
     includeWarnings: bool = False,
-    projectPath: Optional[str] = None,
 ) -> Any:
     normalized_fqcns = _normalize_fqcns(fqcns)
     if not normalized_fqcns:
@@ -311,9 +310,7 @@ def intellij_find_lints(
 
     params: List[Tuple[str, Any]] = [("fqcn", fqcn) for fqcn in normalized_fqcns]
     params.append(("includeWarnings", str(includeWarnings).lower()))
-    resolved_project_path = _effective_project_path(projectPath)
-    if resolved_project_path:
-        params.append(("projectPath", resolved_project_path))
+    params.append(("projectPath", _require_project_path(projectPath)))
     return _http_call("/api/v1/queries/lints", params=params, method="GET")
 
 
@@ -330,9 +327,9 @@ def intellij_find_lints(
 )
 def intellij_find_usages(
     target: str,
+    projectPath: str,
     limit: int = 200,
     offset: int = 0,
-    projectPath: Optional[str] = None,
 ) -> Any:
     normalized_target = target.strip()
     if not normalized_target:
@@ -342,10 +339,8 @@ def intellij_find_usages(
         ("target", normalized_target),
         ("limit", max(1, limit)),
         ("offset", max(0, offset)),
+        ("projectPath", _require_project_path(projectPath)),
     ]
-    resolved_project_path = _effective_project_path(projectPath)
-    if resolved_project_path:
-        params.append(("projectPath", resolved_project_path))
     return _http_call("/api/v1/queries/usages", params=params, method="GET")
 
 

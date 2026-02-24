@@ -57,6 +57,7 @@ public final class RemoteCommandServerService implements Disposable {
     private static final String V1_IMPLEMENTATIONS_PATH = "/api/v1/queries/implementations";
     private static final String V1_LINTS_PATH = "/api/v1/queries/lints";
     private static final String V1_USAGES_PATH = "/api/v1/queries/usages";
+    private static final String V1_PROJECT_IS_RUNNING_PATH = "/api/v1/projects/is-running";
 
     private final AtomicBoolean started = new AtomicBoolean(false);
 
@@ -270,6 +271,13 @@ public final class RemoteCommandServerService implements Disposable {
             return handleUsages(queryParams);
         }
 
+        if (V1_PROJECT_IS_RUNNING_PATH.equals(rawPath)) {
+            if (!isMethod(request, "GET", "POST")) {
+                return jsonError(405, "Only GET or POST are supported.");
+            }
+            return handleProjectIsRunning(queryParams);
+        }
+
         if (rawPath.startsWith(V1_TASKS_PREFIX)) {
             if (!isMethod(request, "GET", "POST")) {
                 return jsonError(405, "Only GET or POST are supported.");
@@ -281,7 +289,10 @@ public final class RemoteCommandServerService implements Disposable {
     }
 
     private @NotNull HttpResponse handleBuild(@NotNull QueryParams queryParams) {
-        String projectPath = firstNonBlank(queryParams.first("projectPath"), queryParams.first("basePath"));
+        String projectPath = extractRequiredProjectPath(queryParams);
+        if (projectPath == null) {
+            return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
+        }
         try {
             CommandTaskSnapshot task = ideApi().submitBuildTaskForProjectSelector(projectPath);
             return jsonResponse(202, task.toJson());
@@ -295,7 +306,10 @@ public final class RemoteCommandServerService implements Disposable {
     }
 
     private @NotNull HttpResponse handleRebuild(@NotNull QueryParams queryParams) {
-        String projectPath = firstNonBlank(queryParams.first("projectPath"), queryParams.first("basePath"));
+        String projectPath = extractRequiredProjectPath(queryParams);
+        if (projectPath == null) {
+            return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
+        }
         try {
             CommandTaskSnapshot task = ideApi().submitRebuildTaskForProjectSelector(projectPath);
             return jsonResponse(202, task.toJson());
@@ -309,7 +323,10 @@ public final class RemoteCommandServerService implements Disposable {
     }
 
     private @NotNull HttpResponse handleRunTasks(@NotNull QueryParams queryParams) {
-        String projectPath = firstNonBlank(queryParams.first("projectPath"), queryParams.first("basePath"));
+        String projectPath = extractRequiredProjectPath(queryParams);
+        if (projectPath == null) {
+            return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
+        }
         try {
             CommandTaskSnapshot task = ideApi().submitRunTasksTaskForProjectSelector(projectPath);
             return jsonResponse(202, task.toJson());
@@ -323,7 +340,10 @@ public final class RemoteCommandServerService implements Disposable {
     }
 
     private @NotNull HttpResponse handleRunTest(@NotNull QueryParams queryParams) {
-        String projectPath = firstNonBlank(queryParams.first("projectPath"), queryParams.first("basePath"));
+        String projectPath = extractRequiredProjectPath(queryParams);
+        if (projectPath == null) {
+            return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
+        }
         String testTarget = extractRunTestTarget(queryParams);
         if (testTarget == null || testTarget.isBlank()) {
             return jsonError(
@@ -345,7 +365,10 @@ public final class RemoteCommandServerService implements Disposable {
     }
 
     private @NotNull HttpResponse handleRunTestCoverage(@NotNull QueryParams queryParams) {
-        String projectPath = firstNonBlank(queryParams.first("projectPath"), queryParams.first("basePath"));
+        String projectPath = extractRequiredProjectPath(queryParams);
+        if (projectPath == null) {
+            return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
+        }
         String testTarget = extractRunTestTarget(queryParams);
         if (testTarget == null || testTarget.isBlank()) {
             return jsonError(
@@ -379,7 +402,10 @@ public final class RemoteCommandServerService implements Disposable {
     }
 
     private @NotNull HttpResponse handleClassPathLookup(@NotNull QueryParams queryParams) {
-        String projectPath = firstNonBlank(queryParams.first("projectPath"), queryParams.first("basePath"));
+        String projectPath = extractRequiredProjectPath(queryParams);
+        if (projectPath == null) {
+            return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
+        }
         List<String> fqcns = extractLookupFqcns(queryParams);
         if (fqcns.isEmpty()) {
             return jsonError(
@@ -400,7 +426,10 @@ public final class RemoteCommandServerService implements Disposable {
     }
 
     private @NotNull HttpResponse handleImplementationLookup(@NotNull QueryParams queryParams) {
-        String projectPath = firstNonBlank(queryParams.first("projectPath"), queryParams.first("basePath"));
+        String projectPath = extractRequiredProjectPath(queryParams);
+        if (projectPath == null) {
+            return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
+        }
         String fqcn = firstNonBlank(
             queryParams.first("fqcn"),
             queryParams.first("name"),
@@ -422,7 +451,10 @@ public final class RemoteCommandServerService implements Disposable {
     }
 
     private @NotNull HttpResponse handleUsages(@NotNull QueryParams queryParams) {
-        String projectPath = firstNonBlank(queryParams.first("projectPath"), queryParams.first("basePath"));
+        String projectPath = extractRequiredProjectPath(queryParams);
+        if (projectPath == null) {
+            return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
+        }
         String target = buildUsageTargetFromQuery(queryParams, false);
         if (target == null) {
             return jsonError(
@@ -446,7 +478,10 @@ public final class RemoteCommandServerService implements Disposable {
     }
 
     private @NotNull HttpResponse handleLints(@NotNull QueryParams queryParams) {
-        String projectPath = firstNonBlank(queryParams.first("projectPath"), queryParams.first("basePath"));
+        String projectPath = extractRequiredProjectPath(queryParams);
+        if (projectPath == null) {
+            return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
+        }
         List<String> fqcns = extractLookupFqcns(queryParams);
         if (fqcns.isEmpty()) {
             return jsonError(
@@ -465,6 +500,21 @@ public final class RemoteCommandServerService implements Disposable {
         } catch (IllegalArgumentException exception) {
             return jsonError(400, exception.getMessage());
         }
+    }
+
+    private @NotNull HttpResponse handleProjectIsRunning(@NotNull QueryParams queryParams) {
+        String projectPath = extractRequiredProjectPath(queryParams);
+        if (projectPath == null) {
+            return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
+        }
+
+        boolean isRunning = ideApi().isProjectOperableForProjectSelector(projectPath);
+        String responseBody =
+            "{"
+                + "\"projectPath\":" + JsonStrings.nullableString(projectPath) + ","
+                + "\"isRunning\":" + isRunning
+                + "}";
+        return jsonResponse(200, responseBody);
     }
 
     private @NotNull HttpResponse handleTaskOperations(@NotNull String rawPath, @NotNull QueryParams queryParams) {
@@ -757,6 +807,10 @@ public final class RemoteCommandServerService implements Disposable {
             }
         }
         return null;
+    }
+
+    private static @Nullable String extractRequiredProjectPath(@NotNull QueryParams queryParams) {
+        return firstNonBlank(queryParams.first("projectPath"), queryParams.first("basePath"));
     }
 
     private static @NotNull QueryParams parseQuery(@Nullable String rawQuery) {

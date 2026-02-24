@@ -37,6 +37,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.NoSuchElementException;
 
 public final class IdeApi {
     private final ProjectResolver projectResolver;
@@ -120,27 +121,27 @@ public final class IdeApi {
         );
     }
 
-    public @NotNull CommandTaskSnapshot submitRebuildTaskForProjectSelector(@Nullable String preferredProjectPath) {
+    public @NotNull CommandTaskSnapshot submitRebuildTaskForProjectSelector(@NotNull String preferredProjectPath) {
         return commandDispatcher.dispatch(new RebuildCommand(null, preferredProjectPath, true));
     }
 
-    public @NotNull CommandTaskSnapshot submitBuildTaskForProjectSelector(@Nullable String preferredProjectPath) {
+    public @NotNull CommandTaskSnapshot submitBuildTaskForProjectSelector(@NotNull String preferredProjectPath) {
         return commandDispatcher.dispatch(new BuildCommand(null, preferredProjectPath, true));
     }
 
     public @NotNull CommandTaskSnapshot submitRunTestTaskForProjectSelector(
-        @Nullable String preferredProjectPath,
+        @NotNull String preferredProjectPath,
         @NotNull String targetExpression
     ) {
         return commandDispatcher.dispatch(new RunTestCommand(null, preferredProjectPath, true, targetExpression));
     }
 
-    public @NotNull CommandTaskSnapshot submitRunTasksTaskForProjectSelector(@Nullable String preferredProjectPath) {
+    public @NotNull CommandTaskSnapshot submitRunTasksTaskForProjectSelector(@NotNull String preferredProjectPath) {
         return commandDispatcher.dispatch(new RunTasksCommand(null, preferredProjectPath, true));
     }
 
     public @NotNull CommandTaskSnapshot submitRunTestCoverageTaskForProjectSelector(
-        @Nullable String preferredProjectPath,
+        @NotNull String preferredProjectPath,
         @NotNull String targetExpression,
         @NotNull List<String> packageFilters
     ) {
@@ -158,7 +159,7 @@ public final class IdeApi {
     }
 
     public @NotNull ClassPathLookupResult lookupClassPathsForProjectSelector(
-        @Nullable String preferredProjectPath,
+        @NotNull String preferredProjectPath,
         @NotNull List<String> fqcnInputs
     ) {
         Project project = projectResolver.resolve(null, preferredProjectPath, true);
@@ -174,7 +175,7 @@ public final class IdeApi {
     }
 
     public @NotNull ImplementationLookupResult findImplementationsForProjectSelector(
-        @Nullable String preferredProjectPath,
+        @NotNull String preferredProjectPath,
         @NotNull String fqcnInput
     ) {
         Project project = projectResolver.resolve(null, preferredProjectPath, true);
@@ -192,7 +193,7 @@ public final class IdeApi {
     }
 
     public @NotNull UsageLookupResult findClassUsagesForProjectSelector(
-        @Nullable String preferredProjectPath,
+        @NotNull String preferredProjectPath,
         @NotNull String fqcnInput,
         int limit,
         int offset
@@ -212,7 +213,7 @@ public final class IdeApi {
     }
 
     public @NotNull UsageLookupResult findMethodUsagesForProjectSelector(
-        @Nullable String preferredProjectPath,
+        @NotNull String preferredProjectPath,
         @NotNull String methodTargetInput,
         int limit,
         int offset
@@ -232,7 +233,7 @@ public final class IdeApi {
     }
 
     public @NotNull UsageLookupResult findUsagesForProjectSelector(
-        @Nullable String preferredProjectPath,
+        @NotNull String preferredProjectPath,
         @NotNull String targetInput,
         int limit,
         int offset
@@ -251,7 +252,7 @@ public final class IdeApi {
     }
 
     public @NotNull LintLookupResult findLintsForProjectSelector(
-        @Nullable String preferredProjectPath,
+        @NotNull String preferredProjectPath,
         @NotNull List<String> fqcnInputs,
         boolean includeWarnings
     ) {
@@ -268,9 +269,18 @@ public final class IdeApi {
         return buildFixService.apply(project);
     }
 
-    public @NotNull BuildFixApplyResult applyBuildFixesFromConfigForProjectSelector(@Nullable String preferredProjectPath) {
+    public @NotNull BuildFixApplyResult applyBuildFixesFromConfigForProjectSelector(@NotNull String preferredProjectPath) {
         Project project = projectResolver.resolve(null, preferredProjectPath, true);
         return buildFixService.apply(project);
+    }
+
+    public boolean isProjectOperableForProjectSelector(@NotNull String preferredProjectPath) {
+        try {
+            projectResolver.resolve(null, preferredProjectPath, true);
+            return true;
+        } catch (NoSuchElementException | IllegalArgumentException | IllegalStateException ignored) {
+            return false;
+        }
     }
 
     public @Nullable CommandTaskSnapshot getTask(@NotNull String taskId) {
