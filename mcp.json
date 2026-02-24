@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "intellij": {
+      "command": "python3",
+      "args": ["./intellij_mcp_server.py"],
+      "env": {
+        "INTELLIJ_MCP_BASE_URL": "http://127.0.0.1:9998",
+        "INTELLIJ_MCP_DEFAULT_PROJECT_PATH": "",
+        "INTELLIJ_MCP_TIMEOUT_SECONDS": "120"
+      },
+      "disabled": false
+    }
+  }
+}

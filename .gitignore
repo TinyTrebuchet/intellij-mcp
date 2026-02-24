@@ -1,0 +1,10 @@
+.gradle
+build
+out
+.idea
+
+# Gradle wrapper binary (prohibited by GitLab)
+gradle/wrapper/gradle-wrapper.jar
+
+# IntelliJ plugin sandbox created by runIde
+.intellijPlatform

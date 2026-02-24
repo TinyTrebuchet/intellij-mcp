@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+BOLD='\033[1m'
+NC='\033[0m'
+
+INSTALL_DIR="$HOME/.local/share/intellij-mcp"
+CONFIG_DIR="$HOME/.config/intellij-mcp"
+CURSOR_MCP_JSON="$HOME/.cursor/mcp.json"
+NEXUS_URL="https://nqa-nexus.sprinklr.com/nexus/repository/spr-internal-files/intellij-mcp-artifacts/intellij-mcp-artifacts.zip"
+ARTIFACT_ZIP="intellij-mcp-artifacts.zip"
+ARTIFACT_DIR="intellij-mcp-artifacts"
+VENV_NAME="intellijmcp"
+JETBRAINS_SUPPORT_DIR="$HOME/Library/Application Support/JetBrains"
+
+info()  { printf "${BLUE}[INFO]${NC}  %s\n" "$*"; }
+ok()    { printf "${GREEN}  ✔${NC}   %s\n" "$*"; }
+warn()  { printf "${YELLOW}[WARN]${NC}  %s\n" "$*"; }
+err()   { printf "${RED}[ERR]${NC}   %s\n" "$*"; }
+step()  { printf "\n${BOLD}── Step %s ──${NC}\n" "$*"; }
+
+# ── Prerequisites ────────────────────────────────────────────────────
+for cmd in python3 jq unzip curl; do
+    if ! command -v "$cmd" &>/dev/null; then
+        err "$cmd is required but not found."
+        [[ "$cmd" == "jq" ]] && echo "  Install via: brew install jq"
+        exit 1
+    fi
+done
+
+echo ""
+echo -e "${BOLD}IntelliJ MCP – Setup${NC}"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+mkdir -p "$INSTALL_DIR"
+cd "$INSTALL_DIR"
+info "Install directory: $INSTALL_DIR"
+
+# ── Step 1: Download from Nexus ──────────────────────────────────────
+step "1/6  Download artifacts from Nexus"
+
+echo ""
+printf "${YELLOW}Nexus credentials:${NC}\n"
+read -rp "  Username: " NEXUS_USER
+read -rsp "  Password: " NEXUS_PASS
+echo ""
+
+if [[ -z "$NEXUS_USER" || -z "$NEXUS_PASS" ]]; then
+    err "Username and password must not be empty."
+    exit 1
+fi
+
+info "Downloading $ARTIFACT_ZIP ..."
+HTTP_CODE=$(curl -s -w "%{http_code}" \
+    -u "${NEXUS_USER}:${NEXUS_PASS}" \
+    -o "$ARTIFACT_ZIP" \
+    "$NEXUS_URL")
+
+if [[ "$HTTP_CODE" == "401" ]]; then
+    rm -f "$ARTIFACT_ZIP"
+    err "Authentication failed (HTTP 401). Please verify your Nexus credentials."
+    exit 1
+elif [[ "$HTTP_CODE" -lt 200 || "$HTTP_CODE" -ge 300 ]]; then
+    rm -f "$ARTIFACT_ZIP"
+    err "Download failed (HTTP $HTTP_CODE)."
+    exit 1
+fi
+ok "Downloaded successfully."
+
+# ── Step 2: Extract & copy config ────────────────────────────────────
+step "2/6  Extract artifacts & copy configuration"
+
+rm -rf "$ARTIFACT_DIR"
+unzip -qo "$ARTIFACT_ZIP"
+ok "Extracted → $INSTALL_DIR/$ARTIFACT_DIR/"
+
+mkdir -p "$CONFIG_DIR"
+cp "$ARTIFACT_DIR/intellij-mcp.properties" "$CONFIG_DIR/"
+ok "intellij-mcp.properties → $CONFIG_DIR/"
+
+# ── Step 3: Python venv ─────────────────────────────────────────────
+step "3/6  Create Python virtual environment"
+
+if [[ -d "$VENV_NAME" ]]; then
+    warn "Existing venv '$VENV_NAME' found – removing."
+    rm -rf "$VENV_NAME"
+fi
+
+python3 -m venv "$VENV_NAME"
+"$VENV_NAME/bin/pip" install --upgrade pip -q 2>/dev/null
+"$VENV_NAME/bin/pip" install mcp -q 2>/dev/null
+ok "Venv created at $INSTALL_DIR/$VENV_NAME"
+ok "mcp package installed."
+
+# ── Step 4: Configure Cursor MCP ─────────────────────────────────────
+step "4/6  Update Cursor mcp.json"
+
+PYTHON_BIN="$INSTALL_DIR/$VENV_NAME/bin/python3"
+SERVER_SCRIPT="$INSTALL_DIR/$ARTIFACT_DIR/intellij_mcp_server.py"
+
+mkdir -p "$(dirname "$CURSOR_MCP_JSON")"
+if [[ ! -f "$CURSOR_MCP_JSON" ]]; then
+    echo '{}' > "$CURSOR_MCP_JSON"
+fi
+
+NEW_ENTRY=$(jq -n \
+    --arg cmd "$PYTHON_BIN" \
+    --arg script "$SERVER_SCRIPT" \
+    '{
+        command: $cmd,
+        args: [$script],
+        autoApprove: [
+            "intellij_build",
+            "intellij_rebuild",
+            "intellij_gradle_tasks",
+            "intellij_run_test",
+            "intellij_run_test_coverage",
+            "intellij_get_task",
+            "intellij_get_task_coverage",
+            "intellij_cancel_task",
+            "intellij_lookup_classpaths",
+            "intellij_find_implementations",
+            "intellij_find_lints",
+            "intellij_find_usages"
+        ]
+    }')
+
+jq --argjson entry "$NEW_ENTRY" \
+    '.mcpServers = (.mcpServers // {}) | .mcpServers.IntelliJMCP = $entry' \
+    "$CURSOR_MCP_JSON" > "${CURSOR_MCP_JSON}.tmp"
+mv "${CURSOR_MCP_JSON}.tmp" "$CURSOR_MCP_JSON"
+ok "IntelliJMCP server added to $CURSOR_MCP_JSON"
+
+# ── Step 5: Kill IntelliJ IDEA ───────────────────────────────────────
+step "5/6  Terminate IntelliJ IDEA"
+
+PLUGIN_ZIP=""
+for f in "$INSTALL_DIR/$ARTIFACT_DIR"/intellij-mcp-*.zip; do
+    [[ -f "$f" ]] && PLUGIN_ZIP="$f" && break
+done
+
+if [[ -z "$PLUGIN_ZIP" ]]; then
+    err "No plugin zip (intellij-mcp-*.zip) found in $ARTIFACT_DIR."
+    exit 1
+fi
+info "Plugin zip: $PLUGIN_ZIP"
+
+IDEA_PIDS=$(pgrep -f 'IntelliJ IDEA.*Contents/MacOS/idea' 2>/dev/null || true)
+
+if [[ -n "$IDEA_PIDS" ]]; then
+    warn "Killing IntelliJ IDEA (PIDs: $(echo "$IDEA_PIDS" | tr '\n' ' '))..."
+    echo "$IDEA_PIDS" | xargs kill 2>/dev/null || true
+    sleep 4
+
+    REMAINING=$(pgrep -f 'IntelliJ IDEA.*Contents/MacOS/idea' 2>/dev/null || true)
+    if [[ -n "$REMAINING" ]]; then
+        echo "$REMAINING" | xargs kill -9 2>/dev/null || true
+        sleep 2
+    fi
+    ok "IntelliJ IDEA terminated."
+else
+    info "No running IntelliJ IDEA instances found."
+fi
+
+# ── Step 6: Install plugin ───────────────────────────────────────────
+step "6/6  Install IntelliJ plugin"
+
+INSTALLED=0
+
+if [[ -d "$JETBRAINS_SUPPORT_DIR" ]]; then
+    for dir in "$JETBRAINS_SUPPORT_DIR"/IdeaIC20* "$JETBRAINS_SUPPORT_DIR"/IntelliJIdea20*; do
+        [[ -d "$dir" ]] || continue
+        PLUGINS_DIR="$dir/plugins"
+        if [[ -d "$PLUGINS_DIR" ]]; then
+            info "Installing to: $PLUGINS_DIR"
+            rm -rf "$PLUGINS_DIR/intellij-mcp"
+            unzip -qo "$PLUGIN_ZIP" -d "$PLUGINS_DIR"
+            ok "Plugin installed → $PLUGINS_DIR/intellij-mcp/"
+            INSTALLED=$((INSTALLED + 1))
+        fi
+    done
+fi
+
+# ── Step 7 (optional): Install Cursor CLI ────────────────────────────
+echo ""
+read -rp "Install the Cursor CLI (cursor command)? [y/N]: " INSTALL_CURSOR_CLI
+if [[ "$INSTALL_CURSOR_CLI" =~ ^[Yy]$ ]]; then
+    step "7/7  Install Cursor CLI"
+    info "Running Cursor CLI installer..."
+    curl https://cursor.com/install -fsS | bash
+    ok "Cursor CLI installed."
+else
+    info "Skipping Cursor CLI installation."
+fi
+
+# ── Summary ──────────────────────────────────────────────────────────
+echo ""
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+if [[ $INSTALLED -gt 0 ]]; then
+    printf "${GREEN}${BOLD}Setup complete!${NC} Plugin installed to %d IDE configuration(s).\n" "$INSTALLED"
+    echo "Restart IntelliJ IDEA to activate the plugin."
+else
+    printf "${GREEN}${BOLD}Configuration complete.${NC}\n"
+    printf "${YELLOW}Automatic plugin installation could not find any IDE plugin directories.${NC}\n"
+    echo "Please install the plugin manually:"
+    echo "  IntelliJ → Settings → Plugins → ⚙ → Install Plugin from Disk..."
+    printf "  Path: ${BLUE}%s${NC}\n" "$PLUGIN_ZIP"
+fi
+echo ""
+echo "  MCP server : $SERVER_SCRIPT"
+echo "  Python     : $PYTHON_BIN"
+echo "  Config     : $CONFIG_DIR/intellij-mcp.properties"
+echo "  Cursor MCP : $CURSOR_MCP_JSON"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
