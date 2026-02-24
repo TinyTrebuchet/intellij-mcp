@@ -1,9 +1,9 @@
-.gradle/
-build/
-out/
-bin/
-.idea/
-.intellijPlatform/
+/.gradle/
+/build/
+/out/
+/bin/
+/.idea/
+/.intellijPlatform/
 
 # Gradle wrapper binary (prohibited by GitLab)
 gradle/wrapper/gradle-wrapper.jar
