@@ -29,7 +29,7 @@ When prompted, you can skip automatic plugin installation to avoid killing runni
 
 ### Using Cursor with IntelliJ
 
-When prompted during setup, say **yes** to install the Cursor CLI. This gives you `cursor` and `agent` commands in your terminal. You can run `agent` directly from IntelliJ's built-in terminal to get the full Cursor AI agent experience alongside your IDE. For the best workflow, move the IntelliJ terminal panel to the top-right so it sits side-by-side with the editor.
+When prompted during setup, say **yes** to install the Cursor CLI. You can then run `agent` directly from IntelliJ's built-in terminal to get the full Cursor AI agent experience alongside your IDE. For the best workflow, move the IntelliJ terminal panel to the top-right so it sits side-by-side with the editor.
 
 ## Development
 
