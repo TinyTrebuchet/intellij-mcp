@@ -192,7 +192,7 @@ if [[ "$INSTALL_CURSOR_CLI" =~ ^[Yy]$ ]]; then
     step "7/7  Install Cursor CLI"
     info "Running Cursor CLI installer..."
     curl https://cursor.com/install -fsS | bash
-    ok "Cursor CLI installed."
+    ok "Cursor CLI installed. Use \`cursor\` to launch the IDE or \`agent\` to run it on a terminal."
 else
     info "Skipping Cursor CLI installation."
 fi
@@ -216,3 +216,5 @@ echo "  Python     : $PYTHON_BIN"
 echo "  Config     : $CONFIG_DIR/intellij-mcp.properties"
 echo "  Cursor MCP : $CURSOR_MCP_JSON"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo ""
+echo "Happy coding! 🚀🚀 "
