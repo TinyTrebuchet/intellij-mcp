@@ -126,8 +126,8 @@ if [[ -d "$VENV_NAME" ]]; then
 fi
 
 "$PYTHON_CMD" -m venv "$VENV_NAME"
-"$VENV_NAME/bin/pip" install --upgrade pip -q 
-"$VENV_NAME/bin/pip" install mcp -q 
+"$VENV_NAME/bin/pip" install --upgrade pip -q 2>/dev/null
+"$VENV_NAME/bin/pip" install mcp -q 2>/dev/null
 ok "Venv created at $INSTALL_DIR/$VENV_NAME"
 ok "mcp package installed."
 
@@ -227,7 +227,19 @@ if [[ "$INSTALL_CURSOR_CLI" =~ ^[Yy]$ ]]; then
     step "7/7  Install Cursor CLI"
     info "Running Cursor CLI installer..."
     curl https://cursor.com/install -fsS | bash
-    ok "Cursor CLI installed. Use \`cursor\` to launch the IDE or \`agent\` to run it on a terminal."
+
+    PATH_LINE='export PATH="$HOME/.local/bin:$PATH"'
+    for rcfile in "$HOME/.zshrc" "$HOME/.bashrc"; do
+        [[ -f "$rcfile" ]] || continue
+        if ! grep -qF '.local/bin' "$rcfile"; then
+            echo "" >> "$rcfile"
+            echo "$PATH_LINE" >> "$rcfile"
+            ok "Added ~/.local/bin to PATH in $(basename "$rcfile")"
+        fi
+    done
+    export PATH="$HOME/.local/bin:$PATH"
+
+    ok "Cursor CLI installed."
 else
     info "Skipping Cursor CLI installation."
 fi
