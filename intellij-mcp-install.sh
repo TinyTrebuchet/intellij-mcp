@@ -17,35 +17,11 @@ ARTIFACT_DIR="intellij-mcp-artifacts"
 VENV_NAME="intellijmcp"
 JETBRAINS_SUPPORT_DIR="$HOME/Library/Application Support/JetBrains"
 
-PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
-
 info()  { printf "${BLUE}[INFO]${NC}  %s\n" "$*"; }
 ok()    { printf "${GREEN}  ✔${NC}   %s\n" "$*"; }
 warn()  { printf "${YELLOW}[WARN]${NC}  %s\n" "$*"; }
 err()   { printf "${RED}[ERR]${NC}   %s\n" "$*"; }
 step()  { printf "\n${BOLD}── Step %s ──${NC}\n" "$*"; }
-
-copy_rules() {
-    local src_dir="$1"
-    mkdir -p "$PROJECT_DIR/.cursor/rules"
-    mkdir -p "$PROJECT_DIR/.claude/rules"
-    cp "$src_dir/general-guidelines.mdc" "$PROJECT_DIR/.cursor/rules/general-guidelines.mdc"
-    cp "$src_dir/general-guidelines.md"  "$PROJECT_DIR/.claude/rules/general-guidelines.md"
-    ok "Cursor rule  → .cursor/rules/general-guidelines.mdc"
-    ok "Claude rule  → .claude/rules/general-guidelines.md"
-}
-
-# ── Fast path: already installed, just copy rules ────────────────────
-if [[ -f "$CURSOR_MCP_JSON" ]] && jq -e '.mcpServers.IntelliJMCP' "$CURSOR_MCP_JSON" &>/dev/null; then
-    RULES_SRC="$INSTALL_DIR/$ARTIFACT_DIR"
-    if [[ -f "$RULES_SRC/general-guidelines.mdc" && -f "$RULES_SRC/general-guidelines.md" ]]; then
-        info "IntelliJ MCP already installed. Copying rules to this project."
-        copy_rules "$RULES_SRC"
-        echo ""
-        echo "Happy coding! 🚀🚀"
-        exit 0
-    fi
-fi
 
 # ── Prerequisites ────────────────────────────────────────────────────
 for cmd in jq unzip curl; do
@@ -269,9 +245,6 @@ if [[ "$INSTALL_CURSOR_CLI" =~ ^[Yy]$ ]]; then
 else
     info "Skipping Cursor CLI installation."
 fi
-
-# ── Copy rules to project ────────────────────────────────────────────
-copy_rules "$INSTALL_DIR/$ARTIFACT_DIR"
 
 # ── Summary ──────────────────────────────────────────────────────────
 echo ""
