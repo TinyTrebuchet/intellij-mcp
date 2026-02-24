@@ -24,7 +24,7 @@ err()   { printf "${RED}[ERR]${NC}   %s\n" "$*"; }
 step()  { printf "\n${BOLD}── Step %s ──${NC}\n" "$*"; }
 
 # ── Prerequisites ────────────────────────────────────────────────────
-for cmd in python3 jq unzip curl; do
+for cmd in jq unzip curl; do
     if ! command -v "$cmd" &>/dev/null; then
         err "$cmd is required but not found."
         [[ "$cmd" == "jq" ]] && echo "  Install via: brew install jq"
@@ -32,10 +32,45 @@ for cmd in python3 jq unzip curl; do
     fi
 done
 
+MIN_PYTHON_MINOR=10
+PYTHON_CMD=""
+
+# Check python3 on PATH first, then fall back to python3.1x binaries.
+for candidate in python3 python3.13 python3.12 python3.11 python3.10; do
+    if command -v "$candidate" &>/dev/null; then
+        PY_MINOR=$("$candidate" -c 'import sys; print(sys.version_info.minor)' 2>/dev/null || echo 0)
+        if [[ "$PY_MINOR" -ge "$MIN_PYTHON_MINOR" ]]; then
+            PYTHON_CMD="$candidate"
+            break
+        fi
+    fi
+done
+
+if [[ -z "$PYTHON_CMD" ]]; then
+    warn "Python 3.10+ is required but no suitable version was found."
+    read -rp "Install Python 3.10 via Homebrew? [y/N]: " INSTALL_PY
+    if [[ "$INSTALL_PY" =~ ^[Yy]$ ]]; then
+        info "Running: brew install python@3.10"
+        brew install python@3.10
+        PYTHON_CMD="$(brew --prefix python@3.10)/bin/python3.10"
+        if ! "$PYTHON_CMD" --version &>/dev/null; then
+            err "brew install succeeded but python3.10 binary not found."
+            exit 1
+        fi
+    else
+        err "Cannot proceed without Python 3.10+."
+        exit 1
+    fi
+fi
+
+PY_VERSION=$("$PYTHON_CMD" --version 2>&1)
+ok "Using $PY_VERSION ($PYTHON_CMD)"
+
 echo ""
 echo -e "${BOLD}IntelliJ MCP – Setup${NC}"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
+rm -rf "$INSTALL_DIR"
 mkdir -p "$INSTALL_DIR"
 cd "$INSTALL_DIR"
 info "Install directory: $INSTALL_DIR"
@@ -90,9 +125,9 @@ if [[ -d "$VENV_NAME" ]]; then
     rm -rf "$VENV_NAME"
 fi
 
-python3 -m venv "$VENV_NAME"
-"$VENV_NAME/bin/pip" install --upgrade pip -q 2>/dev/null
-"$VENV_NAME/bin/pip" install mcp -q 2>/dev/null
+"$PYTHON_CMD" -m venv "$VENV_NAME"
+"$VENV_NAME/bin/pip" install --upgrade pip -q 
+"$VENV_NAME/bin/pip" install mcp -q 
 ok "Venv created at $INSTALL_DIR/$VENV_NAME"
 ok "mcp package installed."
 
@@ -217,4 +252,4 @@ echo "  Config     : $CONFIG_DIR/intellij-mcp.properties"
 echo "  Cursor MCP : $CURSOR_MCP_JSON"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
-echo "Happy coding! 🚀🚀 "
+echo "Happy coding! 🚀🚀"
