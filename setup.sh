@@ -76,7 +76,7 @@ cd "$INSTALL_DIR"
 info "Install directory: $INSTALL_DIR"
 
 # ── Step 1: Download from Nexus ──────────────────────────────────────
-step "1/6  Download artifacts from Nexus"
+step "1/5  Download artifacts from Nexus"
 
 echo ""
 printf "${YELLOW}Nexus credentials:${NC}\n"
@@ -107,7 +107,7 @@ fi
 ok "Downloaded successfully."
 
 # ── Step 2: Extract & copy config ────────────────────────────────────
-step "2/6  Extract artifacts & copy configuration"
+step "2/5  Extract artifacts & copy configuration"
 
 rm -rf "$ARTIFACT_DIR"
 unzip -qo "$ARTIFACT_ZIP"
@@ -118,7 +118,7 @@ cp "$ARTIFACT_DIR/intellij-mcp.properties" "$CONFIG_DIR/"
 ok "intellij-mcp.properties → $CONFIG_DIR/"
 
 # ── Step 3: Python venv ─────────────────────────────────────────────
-step "3/6  Create Python virtual environment"
+step "3/5  Create Python virtual environment"
 
 if [[ -d "$VENV_NAME" ]]; then
     warn "Existing venv '$VENV_NAME' found – removing."
@@ -132,7 +132,7 @@ ok "Venv created at $INSTALL_DIR/$VENV_NAME"
 ok "mcp package installed."
 
 # ── Step 4: Configure Cursor MCP ─────────────────────────────────────
-step "4/6  Update Cursor mcp.json"
+step "4/5  Update Cursor mcp.json"
 
 PYTHON_BIN="$INSTALL_DIR/$VENV_NAME/bin/python3"
 SERVER_SCRIPT="$INSTALL_DIR/$ARTIFACT_DIR/intellij_mcp_server.py"
@@ -170,8 +170,7 @@ jq --argjson entry "$NEW_ENTRY" \
 mv "${CURSOR_MCP_JSON}.tmp" "$CURSOR_MCP_JSON"
 ok "IntelliJMCP server added to $CURSOR_MCP_JSON"
 
-# ── Step 5: Kill IntelliJ IDEA ───────────────────────────────────────
-step "5/6  Terminate IntelliJ IDEA"
+# ── Step 5: IntelliJ plugin installation ─────────────────────────────
 
 PLUGIN_ZIP=""
 for f in "$INSTALL_DIR/$ARTIFACT_DIR"/intellij-mcp-*.zip; do
@@ -182,49 +181,56 @@ if [[ -z "$PLUGIN_ZIP" ]]; then
     err "No plugin zip (intellij-mcp-*.zip) found in $ARTIFACT_DIR."
     exit 1
 fi
-info "Plugin zip: $PLUGIN_ZIP"
-
-IDEA_PIDS=$(pgrep -f 'IntelliJ IDEA.*Contents/MacOS/idea' 2>/dev/null || true)
-
-if [[ -n "$IDEA_PIDS" ]]; then
-    warn "Killing IntelliJ IDEA (PIDs: $(echo "$IDEA_PIDS" | tr '\n' ' '))..."
-    echo "$IDEA_PIDS" | xargs kill 2>/dev/null || true
-    sleep 4
-
-    REMAINING=$(pgrep -f 'IntelliJ IDEA.*Contents/MacOS/idea' 2>/dev/null || true)
-    if [[ -n "$REMAINING" ]]; then
-        echo "$REMAINING" | xargs kill -9 2>/dev/null || true
-        sleep 2
-    fi
-    ok "IntelliJ IDEA terminated."
-else
-    info "No running IntelliJ IDEA instances found."
-fi
-
-# ── Step 6: Install plugin ───────────────────────────────────────────
-step "6/6  Install IntelliJ plugin"
 
 INSTALLED=0
 
-if [[ -d "$JETBRAINS_SUPPORT_DIR" ]]; then
-    for dir in "$JETBRAINS_SUPPORT_DIR"/IdeaIC20* "$JETBRAINS_SUPPORT_DIR"/IntelliJIdea20*; do
-        [[ -d "$dir" ]] || continue
-        PLUGINS_DIR="$dir/plugins"
-        if [[ -d "$PLUGINS_DIR" ]]; then
-            info "Installing to: $PLUGINS_DIR"
-            rm -rf "$PLUGINS_DIR/intellij-mcp"
-            unzip -qo "$PLUGIN_ZIP" -d "$PLUGINS_DIR"
-            ok "Plugin installed → $PLUGINS_DIR/intellij-mcp/"
-            INSTALLED=$((INSTALLED + 1))
+echo ""
+printf "${YELLOW}The plugin can be installed automatically, but this requires IntellIJ Restart + Rebuild .${NC}\n"
+read -rp "Auto-install the IntelliJ plugin? [y/N]: " AUTO_INSTALL_PLUGIN
+
+if [[ "$AUTO_INSTALL_PLUGIN" =~ ^[Yy]$ ]]; then
+    step "5/5  Install IntelliJ plugin"
+
+    IDEA_PIDS=$(pgrep -f 'IntelliJ IDEA.*Contents/MacOS/idea' 2>/dev/null || true)
+    if [[ -n "$IDEA_PIDS" ]]; then
+        warn "Killing IntelliJ IDEA (PIDs: $(echo "$IDEA_PIDS" | tr '\n' ' '))..."
+        echo "$IDEA_PIDS" | xargs kill 2>/dev/null || true
+        sleep 4
+
+        REMAINING=$(pgrep -f 'IntelliJ IDEA.*Contents/MacOS/idea' 2>/dev/null || true)
+        if [[ -n "$REMAINING" ]]; then
+            echo "$REMAINING" | xargs kill -9 2>/dev/null || true
+            sleep 2
         fi
-    done
+        ok "IntelliJ IDEA terminated."
+    else
+        info "No running IntelliJ IDEA instances found."
+    fi
+
+    if [[ -d "$JETBRAINS_SUPPORT_DIR" ]]; then
+        for dir in "$JETBRAINS_SUPPORT_DIR"/IdeaIC20* "$JETBRAINS_SUPPORT_DIR"/IntelliJIdea20*; do
+            [[ -d "$dir" ]] || continue
+            PLUGINS_DIR="$dir/plugins"
+            if [[ -d "$PLUGINS_DIR" ]]; then
+                info "Installing to: $PLUGINS_DIR"
+                rm -rf "$PLUGINS_DIR/intellij-mcp"
+                unzip -qo "$PLUGIN_ZIP" -d "$PLUGINS_DIR"
+                ok "Plugin installed → $PLUGINS_DIR/intellij-mcp/"
+                INSTALLED=$((INSTALLED + 1))
+            fi
+        done
+    fi
+else
+    info "Skipping automatic plugin installation."
+    echo "  Install manually: IntelliJ → Settings → Plugins → ⚙ → Install Plugin from Disk..."
+    printf "  Plugin zip: ${BLUE}%s${NC}\n" "$PLUGIN_ZIP"
 fi
 
 # ── Step 7 (optional): Install Cursor CLI ────────────────────────────
 echo ""
 read -rp "Install the Cursor CLI (cursor command)? [y/N]: " INSTALL_CURSOR_CLI
 if [[ "$INSTALL_CURSOR_CLI" =~ ^[Yy]$ ]]; then
-    step "7/7  Install Cursor CLI"
+    step "6/6  Install Cursor CLI"
     info "Running Cursor CLI installer..."
     curl https://cursor.com/install -fsS | bash
 
@@ -250,12 +256,14 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 if [[ $INSTALLED -gt 0 ]]; then
     printf "${GREEN}${BOLD}Setup complete!${NC} Plugin installed to %d IDE configuration(s).\n" "$INSTALLED"
     echo "Restart IntelliJ IDEA to activate the plugin."
-else
+elif [[ "$AUTO_INSTALL_PLUGIN" =~ ^[Yy]$ ]]; then
     printf "${GREEN}${BOLD}Configuration complete.${NC}\n"
-    printf "${YELLOW}Automatic plugin installation could not find any IDE plugin directories.${NC}\n"
+    printf "${YELLOW}No JetBrains IDE plugin directories found for automatic installation.${NC}\n"
     echo "Please install the plugin manually:"
     echo "  IntelliJ → Settings → Plugins → ⚙ → Install Plugin from Disk..."
     printf "  Path: ${BLUE}%s${NC}\n" "$PLUGIN_ZIP"
+else
+    printf "${GREEN}${BOLD}Setup complete!${NC}\n"
 fi
 echo ""
 echo "  MCP server : $SERVER_SCRIPT"
