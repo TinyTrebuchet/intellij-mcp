@@ -235,17 +235,21 @@ if [[ "$INSTALL_CURSOR_CLI" =~ ^[Yy]$ ]]; then
     curl https://cursor.com/install -fsS | bash
 
     PATH_LINE='export PATH="$HOME/.local/bin:$PATH"'
+    PATH_MODIFIED=0
     for rcfile in "$HOME/.zshrc" "$HOME/.bashrc"; do
         [[ -f "$rcfile" ]] || continue
         if ! grep -qF '.local/bin' "$rcfile"; then
             echo "" >> "$rcfile"
             echo "$PATH_LINE" >> "$rcfile"
             ok "Added ~/.local/bin to PATH in $(basename "$rcfile")"
+            PATH_MODIFIED=1
         fi
     done
-    export PATH="$HOME/.local/bin:$PATH"
 
     ok "Cursor CLI installed."
+    if [[ "$PATH_MODIFIED" -eq 1 ]]; then
+        warn "Please open a new terminal session for PATH changes to take effect."
+    fi
 else
     info "Skipping Cursor CLI installation."
 fi
