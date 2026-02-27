@@ -32,16 +32,26 @@ public final class RunTasksCommandHandler implements CommandHandler<RunTasksComm
 
     @Override
     public @NotNull CommandTaskSnapshot handle(@NotNull RunTasksCommand command) {
+        String rawTasksExpression = command.tasksExpression();
+        String tasksExpression = rawTasksExpression == null ? null : rawTasksExpression.trim();
+        final String requestedTasksExpression = (tasksExpression == null || tasksExpression.isEmpty()) ? null : tasksExpression;
         Project project = projectResolver.resolve(
             command.preferredProject(),
             command.preferredProjectPath(),
             command.requireExplicitWhenAmbiguous()
         );
+        String target = requestedTasksExpression == null ? "configuredGradleTasks" : requestedTasksExpression;
         return taskManager.submit(
             project,
             TaskType.RUN_TASKS,
-            "configuredGradleTasks",
-            taskContext -> gradleTasksService.runConfiguredTasks(project, taskContext)
+            target,
+            taskContext -> {
+                if (requestedTasksExpression == null) {
+                    gradleTasksService.runConfiguredTasks(project, taskContext);
+                } else {
+                    gradleTasksService.runTasks(project, requestedTasksExpression, taskContext);
+                }
+            }
         );
     }
 }

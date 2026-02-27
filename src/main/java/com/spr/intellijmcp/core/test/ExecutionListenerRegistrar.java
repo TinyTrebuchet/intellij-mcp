@@ -24,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ExecutionListenerRegistrar {
     private final Set<Project> initializedProjects = ConcurrentHashMap.newKeySet();
     private final Map<String, List<String>> coveragePackagesByTaskId = new ConcurrentHashMap<>();
+    private final Map<String, String> taskIdByRunProfileName = new ConcurrentHashMap<>();
     private final TaskManager taskManager;
     private final TestCoverageReportService coverageReportService = new TestCoverageReportService();
 
@@ -44,7 +45,7 @@ public final class ExecutionListenerRegistrar {
                 @NotNull ExecutionEnvironment env,
                 @NotNull ProcessHandler handler
             ) {
-                String taskId = TaskRunProfileNames.extractTaskId(env);
+                String taskId = resolveTaskId(env);
                 if (taskId == null) {
                     return;
                 }
@@ -85,7 +86,7 @@ public final class ExecutionListenerRegistrar {
 
             @Override
             public void processNotStarted(@NotNull String executorId, @NotNull ExecutionEnvironment env) {
-                String taskId = TaskRunProfileNames.extractTaskId(env);
+                String taskId = resolveTaskId(env);
                 if (taskId == null) {
                     return;
                 }
@@ -102,6 +103,18 @@ public final class ExecutionListenerRegistrar {
 
     public void clearCoverageTask(@NotNull String taskId) {
         coveragePackagesByTaskId.remove(taskId);
+    }
+
+    public void registerRunProfileTask(@NotNull String runProfileName, @NotNull String taskId) {
+        taskIdByRunProfileName.put(runProfileName, taskId);
+    }
+
+    private @Nullable String resolveTaskId(@NotNull ExecutionEnvironment env) {
+        String taskId = TaskRunProfileNames.extractTaskId(env);
+        if (taskId != null) {
+            return taskId;
+        }
+        return taskIdByRunProfileName.remove(env.getRunProfile().getName());
     }
 
     private void completeCoverageTask(

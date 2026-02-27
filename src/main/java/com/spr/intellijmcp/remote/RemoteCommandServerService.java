@@ -293,8 +293,9 @@ public final class RemoteCommandServerService implements Disposable {
         if (projectPath == null) {
             return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
         }
+        boolean rebuild = parseBooleanParam(queryParams.first("rebuild"), false);
         try {
-            CommandTaskSnapshot task = ideApi().submitBuildTaskForProjectSelector(projectPath);
+            CommandTaskSnapshot task = ideApi().submitBuildTaskForProjectSelector(projectPath, rebuild);
             return jsonResponse(202, task.toJson());
         } catch (NoSuchElementException exception) {
             return jsonError(404, exception.getMessage());
@@ -327,8 +328,9 @@ public final class RemoteCommandServerService implements Disposable {
         if (projectPath == null) {
             return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
         }
+        String tasksExpression = extractGradleTasksExpression(queryParams);
         try {
-            CommandTaskSnapshot task = ideApi().submitRunTasksTaskForProjectSelector(projectPath);
+            CommandTaskSnapshot task = ideApi().submitRunTasksTaskForProjectSelector(projectPath, tasksExpression);
             return jsonResponse(202, task.toJson());
         } catch (NoSuchElementException exception) {
             return jsonError(404, exception.getMessage());
@@ -603,8 +605,36 @@ public final class RemoteCommandServerService implements Disposable {
         if (className == null) {
             return null;
         }
-        String methodName = firstNonBlank(queryParams.first("method"));
-        return methodName == null ? className.trim() : className.trim() + "#" + methodName.trim();
+
+        LinkedHashSet<String> methodNames = new LinkedHashSet<>();
+        for (String value : queryParams.values("method")) {
+            addLookupValues(methodNames, value);
+        }
+        for (String value : queryParams.values("methods")) {
+            addLookupValues(methodNames, value);
+        }
+
+        if (methodNames.isEmpty()) {
+            return className.trim();
+        }
+        if (methodNames.size() == 1) {
+            return className.trim() + "#" + methodNames.iterator().next();
+        }
+        return className.trim() + "," + String.join(",", methodNames);
+    }
+
+    private static @Nullable String extractGradleTasksExpression(@NotNull QueryParams queryParams) {
+        LinkedHashSet<String> tasks = new LinkedHashSet<>();
+        for (String value : queryParams.values("task")) {
+            addLookupValues(tasks, value);
+        }
+        for (String value : queryParams.values("tasks")) {
+            addLookupValues(tasks, value);
+        }
+        if (tasks.isEmpty()) {
+            return null;
+        }
+        return String.join(",", tasks);
     }
 
     private static @Nullable String buildUsageTargetFromQuery(

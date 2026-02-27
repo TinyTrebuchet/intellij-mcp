@@ -65,7 +65,7 @@ public final class IdeApi {
         JUnitRunService jUnitRunService = new JUnitRunService(listenerRegistrar);
         this.commandDispatcher = new CommandDispatcher(
             new HandlerRegistry(List.of(
-                new BuildCommandHandler(projectResolver, taskManager, buildService),
+                new BuildCommandHandler(projectResolver, taskManager, buildService, rebuildService),
                 new RebuildCommandHandler(projectResolver, taskManager, rebuildService),
                 new RunTasksCommandHandler(projectResolver, taskManager, gradleTasksService),
                 new RunTestCommandHandler(projectResolver, taskManager, jUnitRunService),
@@ -97,7 +97,11 @@ public final class IdeApi {
     }
 
     public @NotNull CommandTaskSnapshot submitBuildTask(@Nullable Project preferredProject) {
-        return commandDispatcher.dispatch(new BuildCommand(preferredProject, null, false));
+        return commandDispatcher.dispatch(new BuildCommand(preferredProject, null, false, false));
+    }
+
+    public @NotNull CommandTaskSnapshot submitBuildTask(@Nullable Project preferredProject, boolean rebuild) {
+        return commandDispatcher.dispatch(new BuildCommand(preferredProject, null, false, rebuild));
     }
 
     public @NotNull CommandTaskSnapshot submitRunTestTask(
@@ -108,7 +112,14 @@ public final class IdeApi {
     }
 
     public @NotNull CommandTaskSnapshot submitRunTasksTask(@Nullable Project preferredProject) {
-        return commandDispatcher.dispatch(new RunTasksCommand(preferredProject, null, false));
+        return commandDispatcher.dispatch(new RunTasksCommand(preferredProject, null, false, null));
+    }
+
+    public @NotNull CommandTaskSnapshot submitRunTasksTask(
+        @Nullable Project preferredProject,
+        @Nullable String tasksExpression
+    ) {
+        return commandDispatcher.dispatch(new RunTasksCommand(preferredProject, null, false, tasksExpression));
     }
 
     public @NotNull CommandTaskSnapshot submitRunTestCoverageTask(
@@ -126,7 +137,14 @@ public final class IdeApi {
     }
 
     public @NotNull CommandTaskSnapshot submitBuildTaskForProjectSelector(@NotNull String preferredProjectPath) {
-        return commandDispatcher.dispatch(new BuildCommand(null, preferredProjectPath, true));
+        return commandDispatcher.dispatch(new BuildCommand(null, preferredProjectPath, true, false));
+    }
+
+    public @NotNull CommandTaskSnapshot submitBuildTaskForProjectSelector(
+        @NotNull String preferredProjectPath,
+        boolean rebuild
+    ) {
+        return commandDispatcher.dispatch(new BuildCommand(null, preferredProjectPath, true, rebuild));
     }
 
     public @NotNull CommandTaskSnapshot submitRunTestTaskForProjectSelector(
@@ -137,7 +155,14 @@ public final class IdeApi {
     }
 
     public @NotNull CommandTaskSnapshot submitRunTasksTaskForProjectSelector(@NotNull String preferredProjectPath) {
-        return commandDispatcher.dispatch(new RunTasksCommand(null, preferredProjectPath, true));
+        return commandDispatcher.dispatch(new RunTasksCommand(null, preferredProjectPath, true, null));
+    }
+
+    public @NotNull CommandTaskSnapshot submitRunTasksTaskForProjectSelector(
+        @NotNull String preferredProjectPath,
+        @Nullable String tasksExpression
+    ) {
+        return commandDispatcher.dispatch(new RunTasksCommand(null, preferredProjectPath, true, tasksExpression));
     }
 
     public @NotNull CommandTaskSnapshot submitRunTestCoverageTaskForProjectSelector(

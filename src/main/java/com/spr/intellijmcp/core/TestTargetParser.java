@@ -3,11 +3,25 @@ package com.spr.intellijmcp.core;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public final class TestTargetParser {
     private TestTargetParser() {
     }
 
     public static @Nullable TestTarget parse(@NotNull String input) {
+        TestTargetGroup group = parseGroup(input);
+        if (group == null) {
+            return null;
+        }
+        if (group.methodNames().size() > 1) {
+            return null;
+        }
+        return new TestTarget(group.className(), group.methodName());
+    }
+
+    public static @Nullable TestTargetGroup parseGroup(@NotNull String input) {
         String normalized = input.trim();
         if (normalized.isEmpty()) {
             return null;
@@ -29,9 +43,33 @@ public final class TestTargetParser {
         }
 
         if (separatorIndex < 0) {
+            if (normalized.contains(",")) {
+                String[] parts = normalized.split(",");
+                if (parts.length < 2) {
+                    return null;
+                }
+                String className = parts[0].trim();
+                if (className.isEmpty() || className.contains(" ")) {
+                    return null;
+                }
+                List<String> methods = new ArrayList<>();
+                for (int i = 1; i < parts.length; i++) {
+                    String methodName = parts[i].trim();
+                    if (methodName.isEmpty() || methodName.contains(" ")) {
+                        return null;
+                    }
+                    if (!methods.contains(methodName)) {
+                        methods.add(methodName);
+                    }
+                }
+                if (methods.isEmpty()) {
+                    return null;
+                }
+                return new TestTargetGroup(className, List.copyOf(methods));
+            }
             return normalized.contains(" ")
                 ? null
-                : new TestTarget(normalized, null);
+                : new TestTargetGroup(normalized, List.of());
         }
 
         String className = normalized.substring(0, separatorIndex).trim();
@@ -40,9 +78,15 @@ public final class TestTargetParser {
             return null;
         }
 
-        return new TestTarget(className, methodName);
+        return new TestTargetGroup(className, List.of(methodName));
     }
 
     public record TestTarget(@NotNull String className, @Nullable String methodName) {
+    }
+
+    public record TestTargetGroup(@NotNull String className, @NotNull List<String> methodNames) {
+        public @Nullable String methodName() {
+            return methodNames.isEmpty() ? null : methodNames.get(0);
+        }
     }
 }

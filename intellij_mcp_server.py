@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, List, Optional, Set, Tuple
+from typing import Any, List, Optional, Set, Tuple, Union
 from urllib import error as urlerror
 from urllib import parse as urlparse
 from urllib import request as urlrequest
@@ -76,6 +76,52 @@ def _normalize_packages(packages: List[str]) -> List[str]:
     return deduped
 
 
+def _normalize_run_test_target(target: Union[str, List[str]]) -> str:
+    if isinstance(target, str):
+        normalized = target.strip()
+        if not normalized:
+            raise ValueError("target is required.")
+        return normalized
+
+    values: List[str] = []
+    for raw in target:
+        if raw is None:
+            continue
+        normalized = str(raw).strip()
+        if normalized:
+            values.append(normalized)
+    if not values:
+        raise ValueError("target is required.")
+    if len(values) == 1:
+        return values[0]
+    return ",".join(values)
+
+
+def _normalize_gradle_tasks(tasks: Union[str, List[str], None]) -> List[str]:
+    if tasks is None:
+        return []
+    if isinstance(tasks, str):
+        raw_values = [tasks]
+    else:
+        raw_values = tasks
+
+    values: List[str] = []
+    for raw in raw_values:
+        if raw is None:
+            continue
+        for token in str(raw).replace("\n", ",").split(","):
+            normalized = token.strip()
+            if normalized:
+                values.append(normalized)
+    deduped: List[str] = []
+    seen: Set[str] = set()
+    for value in values:
+        if value not in seen:
+            deduped.append(value)
+            seen.add(value)
+    return deduped
+
+
 def _build_url(path: str, params: Optional[List[Tuple[str, Any]]] = None) -> str:
     query = ""
     if params:
@@ -130,48 +176,44 @@ def _http_call(
 @mcp.tool(
     description=(
         "Queue an IntelliJ project build asynchronously. "
+        "Set rebuild=true to trigger full rebuild (with dependency fix-up). "
         "Returns a task snapshot; poll with intellij_get_task."
     )
 )
-def intellij_build(projectPath: str) -> Any:
-    params: List[Tuple[str, Any]] = [("projectPath", _require_project_path(projectPath))]
+def intellij_build(projectPath: str, rebuild: bool = False) -> Any:
+    params: List[Tuple[str, Any]] = [
+        ("projectPath", _require_project_path(projectPath)),
+        ("rebuild", str(rebuild).lower()),
+    ]
     return _http_call("/api/v1/commands/build", params=params, method="GET")
 
 
 @mcp.tool(
     description=(
-        "Queue an IntelliJ project rebuild asynchronously. "
-        "Implicitly applies configured dependency fixes before rebuild. "
-        "Returns a task snapshot; poll with intellij_get_task."
-    )
-)
-def intellij_rebuild(projectPath: str) -> Any:
-    params: List[Tuple[str, Any]] = [("projectPath", _require_project_path(projectPath))]
-    return _http_call("/api/v1/commands/rebuild", params=params, method="GET")
-
-
-@mcp.tool(
-    description=(
         "Queue configured Gradle tasks asynchronously using IntelliJ-managed Gradle runner. "
+        "If task is omitted, tasks are read from intellij-mcp.properties. "
         "Returns a task snapshot; poll with intellij_get_task."
     )
 )
-def intellij_gradle_tasks(projectPath: str) -> Any:
+def intellij_gradle_tasks(projectPath: str, task: Union[str, List[str], None] = None) -> Any:
     params: List[Tuple[str, Any]] = [("projectPath", _require_project_path(projectPath))]
+    normalized_tasks = _normalize_gradle_tasks(task)
+    if normalized_tasks:
+        params.append(("task", ",".join(normalized_tasks)))
     return _http_call("/api/v1/commands/tasks/run", params=params, method="GET")
 
 
 @mcp.tool(
     description=(
         "Queue a JUnit target run asynchronously. "
-        "target format: com.example.MyTest or com.example.MyTest#method."
+        "target accepts: "
+        "1) class: com.example.MyTest "
+        "2) single method: com.example.MyTest#testMethod "
+        "3) grouped methods: [\"com.example.MyTest\", \"testA\", \"testB\"]."
     )
 )
-def intellij_run_test(target: str, projectPath: str) -> Any:
-    normalized_target = target.strip()
-    if not normalized_target:
-        raise ValueError("target is required.")
-
+def intellij_run_test(target: Union[str, List[str]], projectPath: str) -> Any:
+    normalized_target = _normalize_run_test_target(target)
     params: List[Tuple[str, Any]] = [
         ("target", normalized_target),
         ("projectPath", _require_project_path(projectPath)),

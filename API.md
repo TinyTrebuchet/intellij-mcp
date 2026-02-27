@@ -8,49 +8,55 @@ Base URL: `http://127.0.0.1:9998`
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/commands/build`
-- **Behavior:** Submits a build task and returns immediately.
+- **Behavior:** Submits a build task and returns immediately. Set `rebuild=true` to run full rebuild (including dependency fix-up).
 - **Required query params:**
   - `projectPath` (or `basePath`): absolute IntelliJ project base path.
+- **Optional query params:**
+  - `rebuild` (`true`/`false`, default `false`)
 
-### 2) Trigger Rebuild
-
-- **Method:** `GET` or `POST`
-- **Path:** `/api/v1/commands/rebuild`
-- **Behavior:** Submits a rebuild task and returns immediately. Rebuild implicitly applies configured dependency fixes (`project.<name>.deps`) before invoking IntelliJ rebuild.
-- **Required query params:**
-  - `projectPath` (or `basePath`): absolute IntelliJ project base path.
-
-### 3) Trigger Gradle Tasks
+### 2) Trigger Gradle Tasks
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/commands/tasks/run`
-- **Behavior:** Submits configured Gradle tasks (from config) using IntelliJ-managed Gradle runner.
+- **Behavior:** Submits Gradle tasks using IntelliJ-managed Gradle runner.
 - **Required query params:**
   - `projectPath` (or `basePath`): absolute IntelliJ project base path.
+- **Optional query params:**
+  - `task=<taskName>` (repeatable) or `tasks=<task1,task2,...>`
 
-### 4) Trigger JUnit Test
+Notes:
+- If no `task`/`tasks` is provided, tasks are read from `.properties` config as before.
+
+### 3) Trigger JUnit Test
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/commands/tests/run`
 - **Required query params (one of):**
   - `target=<fullyQualifiedClassName>`
   - `target=<fullyQualifiedClassName#methodName>`
+  - `target=<fullyQualifiedClassName,method1,method2,...>`
   - `class=<fullyQualifiedClassName>&method=<methodName>`
+  - `class=<fullyQualifiedClassName>&methods=<method1,method2,...>`
+  - `class=<fullyQualifiedClassName>&method=<method1>&method=<method2>` (repeatable)
 - **Required query params:**
   - `projectPath` (or `basePath`): absolute IntelliJ project base path.
 
 Notes:
 - `target` format supports `ClassName#methodName`.
+- `target` also supports grouped methods from same class: `ClassName,method1,method2`.
 - If using `#` inside URLs, encode it as `%23`.
 
-### 5) Trigger JUnit Test With Coverage
+### 4) Trigger JUnit Test With Coverage
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/commands/tests/coverage`
 - **Required query params:**
   - `target=<fullyQualifiedClassName>`
   - `target=<fullyQualifiedClassName#methodName>`
+  - `target=<fullyQualifiedClassName,method1,method2,...>`
   - `class=<fullyQualifiedClassName>&method=<methodName>`
+  - `class=<fullyQualifiedClassName>&methods=<method1,method2,...>`
+  - `class=<fullyQualifiedClassName>&method=<method1>&method=<method2>` (repeatable)
   - `packages=<commaSeparatedPackagePrefixes>`
   - `projectPath` (or `basePath`): absolute IntelliJ project base path.
 
@@ -62,7 +68,7 @@ Behavior:
 Example:
 `/api/v1/commands/tests/coverage?target=com.example.MyTest%23testMethod&packages=com.example.service,com.example.core`
 
-### 6) Query Task Status
+### 5) Query Task Status
 
 - **Method:** `GET`
 - **Path:** `/api/v1/tasks/<taskId>`
@@ -72,7 +78,7 @@ Example:
 
 Use this endpoint to implement non-blocking orchestration from MCP clients.
 
-### 7) Fetch Coverage Report For Task
+### 6) Fetch Coverage Report For Task
 
 - **Method:** `GET`
 - **Path:** `/api/v1/tasks/<taskId>/coverage`
@@ -82,7 +88,7 @@ Status codes:
 - `404`: task not found, or coverage report was not generated.
 - `409`: task exists but is still running/queued.
 
-### 8) Lookup Class Paths (Non-Queued)
+### 7) Lookup Class Paths (Non-Queued)
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/queries/classpaths`
@@ -99,7 +105,7 @@ Notes:
 Example:
 `/api/v1/queries/classpaths?fqcns=com.spr.intellijmcp.core.facade.IdeApi,com.example.MissingClass`
 
-### 9) Find Implementations (Non-Queued)
+### 8) Find Implementations (Non-Queued)
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/queries/implementations`
@@ -117,7 +123,7 @@ Notes:
 Example:
 `/api/v1/queries/implementations?fqcn=com.spr.intellijmcp.core.facade.IdeApi`
 
-### 10) Find Lints (Non-Queued)
+### 9) Find Lints (Non-Queued)
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/queries/lints`
@@ -136,7 +142,7 @@ Response entries contain:
 - `lints[]` with `severity`, `line`, `column`, `message`
 - `statusMessage` (for unresolved classes/files)
 
-### 11) Find Usages (Non-Queued, paginated)
+### 10) Find Usages (Non-Queued, paginated)
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/queries/usages`
@@ -166,7 +172,7 @@ Notes:
 - If only `class#method` is provided, first matching method is used.
 - For `class=<fqcn>&method=<name>`, you can optionally pass `params=<type1,type2,...>` for overload selection.
 
-### 12) Check Project Operability (Remote MCPs)
+### 11) Check Project Operability (Remote MCPs)
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/projects/is-running`
@@ -181,7 +187,7 @@ Response:
 Example:
 `/api/v1/projects/is-running?projectPath=/Users/me/repos/my-project`
 
-### 13) Cancel Queued Task
+### 12) Cancel Queued Task
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/tasks/<taskId>:cancel`

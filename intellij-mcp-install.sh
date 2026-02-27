@@ -76,7 +76,7 @@ cd "$INSTALL_DIR"
 info "Install directory: $INSTALL_DIR"
 
 # ── Step 1: Download from Nexus ──────────────────────────────────────
-step "1/5  Download artifacts from Nexus"
+step "1/8  Download artifacts from Nexus"
 
 NEXUS_USER=repouser
 NEXUS_PASS=5fPtTY7OAaUd
@@ -99,7 +99,7 @@ fi
 ok "Downloaded successfully."
 
 # ── Step 2: Extract & copy config ────────────────────────────────────
-step "2/5  Extract artifacts & copy configuration"
+step "2/8  Extract artifacts & copy configuration"
 
 rm -rf "$ARTIFACT_DIR"
 unzip -qo "$ARTIFACT_ZIP"
@@ -110,7 +110,7 @@ cp "$ARTIFACT_DIR/intellij-mcp.properties" "$CONFIG_DIR/"
 ok "intellij-mcp.properties → $CONFIG_DIR/"
 
 # ── Step 3: Python venv ─────────────────────────────────────────────
-step "3/5  Create Python virtual environment"
+step "3/8  Create Python virtual environment"
 
 if [[ -d "$VENV_NAME" ]]; then
     warn "Existing venv '$VENV_NAME' found – removing."
@@ -123,8 +123,8 @@ fi
 ok "Venv created at $INSTALL_DIR/$VENV_NAME"
 ok "mcp package installed."
 
-# ── Step 4: Configure Cursor MCP ─────────────────────────────────────
-step "4/5  Update Cursor mcp.json"
+# ── Step 4: Install MCPs (Cursor + Codex + Claude) ───────────────────
+step "4/7  Install MCPs"
 
 PYTHON_BIN="$INSTALL_DIR/$VENV_NAME/bin/python3"
 SERVER_SCRIPT="$INSTALL_DIR/$ARTIFACT_DIR/intellij_mcp_server.py"
@@ -139,28 +139,42 @@ NEW_ENTRY=$(jq -n \
     --arg script "$SERVER_SCRIPT" \
     '{
         command: $cmd,
-        args: [$script],
-        autoApprove: [
-            "intellij_build",
-            "intellij_rebuild",
-            "intellij_gradle_tasks",
-            "intellij_run_test",
-            "intellij_run_test_coverage",
-            "intellij_get_task",
-            "intellij_get_task_coverage",
-            "intellij_cancel_task",
-            "intellij_lookup_classpaths",
-            "intellij_find_implementations",
-            "intellij_find_lints",
-            "intellij_find_usages"
-        ]
+        args: [$script]
     }')
 
+ATLASSIAN_URL="https://mcp.atlassian.com/v1/mcp"
+ATLASSIAN_ENTRY=$(jq -n --arg url "$ATLASSIAN_URL" '{url: $url, headers: {}}')
+
 jq --argjson entry "$NEW_ENTRY" \
-    '.mcpServers = (.mcpServers // {}) | .mcpServers.IntelliJMCP = $entry' \
+   --argjson atlassian "$ATLASSIAN_ENTRY" \
+    '.mcpServers = (.mcpServers // {})
+     | .mcpServers.IntelliJMCP = $entry
+     | .mcpServers.Atlassian = $atlassian' \
     "$CURSOR_MCP_JSON" > "${CURSOR_MCP_JSON}.tmp"
 mv "${CURSOR_MCP_JSON}.tmp" "$CURSOR_MCP_JSON"
 ok "IntelliJMCP server added to $CURSOR_MCP_JSON"
+ok "Atlassian server added to $CURSOR_MCP_JSON"
+
+if command -v codex &>/dev/null; then
+
+    if ! codex mcp get IntelliJMCP >/dev/null 2>&1 && codex mcp add IntelliJMCP -- "$PYTHON_BIN" "$SERVER_SCRIPT" >/dev/null 2>&1; then
+        ok "Codex MCP configured: IntelliJMCP"
+    fi
+
+    if ! codex mcp get Atlassian >/dev/null 2>&1 && codex mcp add Atlassian --url "$ATLASSIAN_URL" >/dev/null 2>&1; then
+        ok "Codex MCP configured: Atlassian"
+    fi
+fi
+
+if command -v claude &>/dev/null; then
+    if ! claude mcp get IntelliJMCP >/dev/null 2>&1 && claude mcp add --transport stdio IntelliJMCP -- "$PYTHON_BIN" "$SERVER_SCRIPT" >/dev/null 2>&1; then
+        ok "Claude MCP configured: IntelliJMCP"
+    fi
+
+    if ! claude mcp get Atlassian >/dev/null 2>&1 && claude mcp add --transport http Atlassian "$ATLASSIAN_URL" >/dev/null 2>&1; then
+        ok "Claude MCP configured: Atlassian"
+    fi
+fi
 
 # ── Step 5: IntelliJ plugin installation ─────────────────────────────
 
@@ -181,7 +195,7 @@ printf "${YELLOW}The plugin can be installed automatically, but this requires In
 read -rp "Auto-install the IntelliJ plugin? [y/N]: " AUTO_INSTALL_PLUGIN
 
 if [[ "$AUTO_INSTALL_PLUGIN" =~ ^[Yy]$ ]]; then
-    step "5/5  Install IntelliJ plugin"
+    step "5/7  Install IntelliJ plugin"
 
     IDEA_PIDS=$(pgrep -f 'IntelliJ IDEA.*Contents/MacOS/idea' 2>/dev/null || true)
     if [[ -n "$IDEA_PIDS" ]]; then
@@ -218,11 +232,11 @@ else
     printf "  Plugin zip: ${BLUE}%s${NC}\n" "$PLUGIN_ZIP"
 fi
 
-# ── Step 7 (optional): Install Cursor CLI ────────────────────────────
+# ── Step 6 (optional): Install Cursor CLI ────────────────────────────
 echo ""
 read -rp "Install the Cursor CLI (cursor command)? [y/N]: " INSTALL_CURSOR_CLI
 if [[ "$INSTALL_CURSOR_CLI" =~ ^[Yy]$ ]]; then
-    step "6/6  Install Cursor CLI"
+    step "6/7  Install Cursor CLI"
     info "Running Cursor CLI installer..."
     curl https://cursor.com/install -fsS | bash
 
@@ -244,6 +258,38 @@ if [[ "$INSTALL_CURSOR_CLI" =~ ^[Yy]$ ]]; then
     fi
 else
     info "Skipping Cursor CLI installation."
+fi
+
+# ── Step 7 (optional): Install glab CLI + auth ───────────────────────
+echo ""
+read -rp "Install gitlab CLI? [y/N]: " INSTALL_GLAB_CLI
+if [[ "$INSTALL_GLAB_CLI" =~ ^[Yy]$ ]]; then
+    step "7/7  Install gitlab CLI"
+    info "Running: brew install glab"
+    if ! brew install glab; then
+        err "Failed to install glab via Homebrew."
+    else
+        echo ""
+        echo "Create a GitLab token:"
+        echo "  Profile -> Edit Profile -> Access Tokens -> Add new token"
+        echo "  Select scopes: api + write_repository"
+        echo ""
+        read -rsp "Paste GitLab token: " GLAB_TOKEN
+        echo ""
+
+        if [[ -z "$GLAB_TOKEN" ]]; then
+            warn "No token provided; skipping glab authentication."
+        else
+            glab config set client_id "$(hostname)" -g --host prod-gitlab.sprinklr.com
+            if printf '%s\n' "$GLAB_TOKEN" | glab auth login --hostname prod-gitlab.sprinklr.com --token; then
+                ok "glab authentication complete."
+            else
+                warn "glab authentication failed. Check VPN & try again."
+            fi
+        fi
+    fi
+else
+    info "Skipping gitlab CLI installation."
 fi
 
 # ── Summary ──────────────────────────────────────────────────────────

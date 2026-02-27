@@ -1,7 +1,7 @@
 package com.spr.intellijmcp.core.test;
 
 import com.spr.intellijmcp.core.TestTargetParser;
-import com.spr.intellijmcp.core.TestTargetParser.TestTarget;
+import com.spr.intellijmcp.core.TestTargetParser.TestTargetGroup;
 import com.spr.intellijmcp.core.tasks.TaskContext;
 import com.intellij.execution.Executor;
 import com.intellij.execution.ExecutorRegistry;
@@ -28,7 +28,9 @@ import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 public final class JUnitRunService {
     private final ExecutionListenerRegistrar executionListenerRegistrar;
@@ -68,9 +70,9 @@ public final class JUnitRunService {
         boolean withCoverage,
         @NotNull List<String> packageFilters
     ) {
-        TestTarget target = TestTargetParser.parse(targetExpression);
+        TestTargetGroup target = TestTargetParser.parseGroup(targetExpression);
         if (target == null) {
-            taskContext.fail("Invalid target. Use com.example.MyTest or com.example.MyTest#testMethod.");
+            taskContext.fail("Invalid target. Use com.example.MyTest, com.example.MyTest#testMethod, or com.example.MyTest,method1,method2.");
             taskContext.appendOutput("[ERROR] Invalid target expression.\n");
             clearCoverageRegistrationIfNeeded(withCoverage, taskContext);
             return;
@@ -89,7 +91,7 @@ public final class JUnitRunService {
 
         RunnerAndConfigurationSettings settings;
         try {
-            settings = createJUnitSettings(project, psiClass, target.methodName(), taskContext.taskId(), targetExpression);
+            settings = createJUnitSettings(project, psiClass, target.methodNames(), taskContext.taskId(), targetExpression);
         } catch (NoClassDefFoundError classLoadingFailure) {
             taskContext.fail("JUnit runtime classes are unavailable. Ensure the JUnit plugin is enabled in the IDE.");
             taskContext.appendOutput("[ERROR] JUnit runtime classes unavailable.\n");
@@ -213,7 +215,7 @@ public final class JUnitRunService {
     private @Nullable RunnerAndConfigurationSettings createJUnitSettings(
         @NotNull Project project,
         @NotNull PsiClass psiClass,
-        @Nullable String methodName,
+        @NotNull List<String> methodNames,
         @NotNull String taskId,
         @NotNull String targetExpression
     ) {
@@ -230,7 +232,7 @@ public final class JUnitRunService {
             return null;
         }
 
-        String configurationName = TaskRunProfileNames.forTask(taskId, targetExpression);
+        String configurationName = TaskRunProfileNames.forTarget(targetExpression);
         RunManager runManager = RunManager.getInstance(project);
         RunnerAndConfigurationSettings settings = runManager.createConfiguration(configurationName, factory);
         JUnitConfiguration configuration = (JUnitConfiguration) settings.getConfiguration();
@@ -238,10 +240,11 @@ public final class JUnitRunService {
         JUnitConfiguration.Data data = configuration.getPersistentData();
         data.MAIN_CLASS_NAME = className;
 
-        if (methodName == null) {
+        if (methodNames.isEmpty()) {
             data.TEST_OBJECT = JUnitConfiguration.TEST_CLASS;
             data.METHOD_NAME = "";
-        } else {
+        } else if (methodNames.size() == 1) {
+            String methodName = methodNames.get(0);
             boolean methodExists = ReadAction.compute(() -> {
                 PsiMethod[] methods = psiClass.findMethodsByName(methodName, true);
                 return methods.length > 0;
@@ -251,12 +254,39 @@ public final class JUnitRunService {
             }
             data.TEST_OBJECT = JUnitConfiguration.TEST_METHOD;
             data.METHOD_NAME = methodName;
+        } else {
+            Set<String> missingMethods = ReadAction.compute(() -> {
+                Set<String> missing = new LinkedHashSet<>();
+                for (String methodName : methodNames) {
+                    PsiMethod[] methods = psiClass.findMethodsByName(methodName, true);
+                    if (methods.length == 0) {
+                        missing.add(methodName);
+                    }
+                }
+                return missing;
+            });
+            if (!missingMethods.isEmpty()) {
+                return null;
+            }
+            data.TEST_OBJECT = JUnitConfiguration.TEST_PATTERN;
+            data.METHOD_NAME = "";
+            try {
+                Method setPatternsMethod = data.getClass().getMethod("setPatterns", Set.class);
+                LinkedHashSet<String> patterns = new LinkedHashSet<>();
+                for (String methodName : methodNames) {
+                    patterns.add(className + "," + methodName);
+                }
+                setPatternsMethod.invoke(data, patterns);
+            } catch (ReflectiveOperationException reflectionFailure) {
+                return null;
+            }
         }
 
         Module module = ReadAction.compute(() -> ModuleUtilCore.findModuleForPsiElement(psiClass));
         if (module != null) {
             configuration.setModule(module);
         }
+        executionListenerRegistrar.registerRunProfileTask(configurationName, taskId);
 
         return settings;
     }

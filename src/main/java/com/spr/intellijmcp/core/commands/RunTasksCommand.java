@@ -6,6 +6,7 @@ import org.jetbrains.annotations.Nullable;
 public record RunTasksCommand(
     @Nullable Project preferredProject,
     @Nullable String preferredProjectPath,
-    boolean requireExplicitWhenAmbiguous
+    boolean requireExplicitWhenAmbiguous,
+    @Nullable String tasksExpression
 ) implements IdeCommand {
 }

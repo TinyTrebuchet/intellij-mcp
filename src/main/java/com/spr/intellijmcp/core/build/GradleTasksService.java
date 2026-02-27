@@ -81,6 +81,28 @@ public final class GradleTasksService {
         submitGradleRun(project, basePath, gradleTasks, taskContext);
     }
 
+    public void runTasks(@NotNull Project project, @NotNull String tasksExpression, @NotNull TaskContext taskContext) {
+        taskContext.markRunning("Resolving requested Gradle tasks.");
+        taskContext.appendOutput("[START] Resolving requested Gradle tasks for project " + project.getName() + "\n");
+
+        String basePath = project.getBasePath();
+        if (basePath == null || basePath.isBlank()) {
+            taskContext.fail("Current project has no basePath.");
+            taskContext.appendOutput("[ERROR] Project basePath is unavailable.\n");
+            return;
+        }
+
+        List<String> gradleTasks = parseTasks(tasksExpression);
+        if (gradleTasks.isEmpty()) {
+            taskContext.fail("Requested Gradle task list is empty.");
+            taskContext.appendOutput("[ERROR] Parsed Gradle task list is empty.\n");
+            return;
+        }
+
+        taskContext.appendOutput("[INFO] Executing Gradle tasks: " + String.join(" ", gradleTasks) + "\n");
+        submitGradleRun(project, basePath, gradleTasks, taskContext);
+    }
+
     private static @NotNull List<String> parseTasks(@NotNull String rawExpression) {
         List<String> tasks = new ArrayList<>();
         String[] parts = rawExpression.trim().split("[,\\s]+");
