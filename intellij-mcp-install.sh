@@ -77,6 +77,8 @@ info "Install directory: $INSTALL_DIR"
 # ── Step 1: Download from Nexus ──────────────────────────────────────
 step "1/7  Download artifacts from Nexus"
 
+rm -rf "$ARTIFACT_DIR" "$ARTIFACT_ZIP"
+
 NEXUS_USER=repouser
 NEXUS_PASS=5fPtTY7OAaUd
 
