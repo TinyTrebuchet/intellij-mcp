@@ -155,6 +155,38 @@ mv "${CURSOR_MCP_JSON}.tmp" "$CURSOR_MCP_JSON"
 ok "IntelliJMCP server added to $CURSOR_MCP_JSON"
 ok "Atlassian server added to $CURSOR_MCP_JSON"
 
+if [[ -d "$HOME/.codex" ]]; then
+    CODEX_AGENTS_FILE="$HOME/.codex/AGENTS.md"
+    CODEX_RULE_DISCOVERY_PATTERN="## Rule Discovery"
+    CODEX_AGENTS_APPEND_BLOCK=$(cat <<'EOF'
+## Rule Discovery
+
+For every task, check if the current repository contains a `.cursor/rules/` directory.
+If it exists, read all `.md` and `.mdc` files in that directory before proceeding.
+
+Apply each rule file as follows:
+
+- If the file has `alwaysApply: true` in its frontmatter — apply it unconditionally for the duration of the task
+- If the file has a `globs` field — apply it only when working on files matching that pattern
+- If the file has `alwaysApply: false` or no `alwaysApply` field — apply it when the task description or context matches the rule's `description` field
+
+## Invocation
+
+If the user's request matches a rule's `description`, follow that rule's instructions as the procedure for the task.
+Rules may contain step-by-step workflows — execute them fully unless told otherwise.
+EOF
+)
+
+    if [[ ! -f "$CODEX_AGENTS_FILE" ]]; then
+        printf "%s\n" "# Agent Rules" > "$CODEX_AGENTS_FILE"
+    fi
+
+    if ! grep -q "$CODEX_RULE_DISCOVERY_PATTERN" "$CODEX_AGENTS_FILE"; then
+        printf "\n%s\n" "$CODEX_AGENTS_APPEND_BLOCK" >> "$CODEX_AGENTS_FILE"
+        ok "Configured Rule Discovery for codex in user's AGENTS.md"
+    fi
+fi
+
 if command -v codex &>/dev/null; then
 
     if ! codex mcp get IntelliJMCP >/dev/null 2>&1 && codex mcp add IntelliJMCP -- "$PYTHON_BIN" "$SERVER_SCRIPT" >/dev/null 2>&1; then
