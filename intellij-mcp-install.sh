@@ -70,13 +70,12 @@ echo ""
 echo -e "${BOLD}IntelliJ MCP – Setup${NC}"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-rm -rf "$INSTALL_DIR"
 mkdir -p "$INSTALL_DIR"
 cd "$INSTALL_DIR"
 info "Install directory: $INSTALL_DIR"
 
 # ── Step 1: Download from Nexus ──────────────────────────────────────
-step "1/8  Download artifacts from Nexus"
+step "1/7  Download artifacts from Nexus"
 
 NEXUS_USER=repouser
 NEXUS_PASS=5fPtTY7OAaUd
@@ -99,7 +98,7 @@ fi
 ok "Downloaded successfully."
 
 # ── Step 2: Extract & copy config ────────────────────────────────────
-step "2/8  Extract artifacts & copy configuration"
+step "2/7  Extract artifacts & copy configuration"
 
 rm -rf "$ARTIFACT_DIR"
 unzip -qo "$ARTIFACT_ZIP"
@@ -110,18 +109,17 @@ cp "$ARTIFACT_DIR/intellij-mcp.properties" "$CONFIG_DIR/"
 ok "intellij-mcp.properties → $CONFIG_DIR/"
 
 # ── Step 3: Python venv ─────────────────────────────────────────────
-step "3/8  Create Python virtual environment"
+step "3/7  Create Python virtual environment"
 
-if [[ -d "$VENV_NAME" ]]; then
-    warn "Existing venv '$VENV_NAME' found – removing."
-    rm -rf "$VENV_NAME"
+if [[ -x "$VENV_NAME/bin/python3" ]]; then
+    info "Existing venv found at $INSTALL_DIR/$VENV_NAME. Skipping venv creation."
+else
+    "$PYTHON_CMD" -m venv "$VENV_NAME"
+    "$VENV_NAME/bin/pip" install --upgrade pip -q 2>/dev/null
+    "$VENV_NAME/bin/pip" install mcp -q 2>/dev/null
+    ok "Venv created at $INSTALL_DIR/$VENV_NAME"
+    ok "mcp package installed."
 fi
-
-"$PYTHON_CMD" -m venv "$VENV_NAME"
-"$VENV_NAME/bin/pip" install --upgrade pip -q 2>/dev/null
-"$VENV_NAME/bin/pip" install mcp -q 2>/dev/null
-ok "Venv created at $INSTALL_DIR/$VENV_NAME"
-ok "mcp package installed."
 
 # ── Step 4: Install MCPs (Cursor + Codex + Claude) ───────────────────
 step "4/7  Install MCPs"
@@ -188,55 +186,43 @@ if [[ -z "$PLUGIN_ZIP" ]]; then
     exit 1
 fi
 
-INSTALLED=0
+step "5/7  Install IntelliJ plugin"
 
-echo ""
-printf "${YELLOW}The plugin can be installed automatically, but this requires IntellIJ restart + full rebuild. ${NC}\n"
-read -rp "Auto-install the IntelliJ plugin? [y/N]: " AUTO_INSTALL_PLUGIN
-
-if [[ "$AUTO_INSTALL_PLUGIN" =~ ^[Yy]$ ]]; then
-    step "5/7  Install IntelliJ plugin"
-
-    IDEA_PIDS=$(pgrep -f 'IntelliJ IDEA.*Contents/MacOS/idea' 2>/dev/null || true)
-    if [[ -n "$IDEA_PIDS" ]]; then
-        warn "Killing IntelliJ IDEA (PIDs: $(echo "$IDEA_PIDS" | tr '\n' ' '))..."
-        echo "$IDEA_PIDS" | xargs kill 2>/dev/null || true
-        sleep 4
-
-        REMAINING=$(pgrep -f 'IntelliJ IDEA.*Contents/MacOS/idea' 2>/dev/null || true)
-        if [[ -n "$REMAINING" ]]; then
-            echo "$REMAINING" | xargs kill -9 2>/dev/null || true
-            sleep 2
-        fi
-        ok "IntelliJ IDEA terminated."
-    else
-        info "No running IntelliJ IDEA instances found."
+EXISTING_PLUGIN_PATHS=()
+IDE_VERSIONS=()
+for plugin_dir in "$JETBRAINS_SUPPORT_DIR"/*/plugins/intellij-mcp; do
+    if [[ -d "$plugin_dir" ]]; then
+        EXISTING_PLUGIN_PATHS+=("$plugin_dir")
+        IDE_VERSIONS+=("$(basename "$(dirname "$(dirname "$plugin_dir")")")")
     fi
+done
 
-    if [[ -d "$JETBRAINS_SUPPORT_DIR" ]]; then
-        for dir in "$JETBRAINS_SUPPORT_DIR"/IdeaIC20* "$JETBRAINS_SUPPORT_DIR"/IntelliJIdea20*; do
-            [[ -d "$dir" ]] || continue
-            PLUGINS_DIR="$dir/plugins"
-            if [[ -d "$PLUGINS_DIR" ]]; then
-                info "Installing to: $PLUGINS_DIR"
-                rm -rf "$PLUGINS_DIR/intellij-mcp"
-                unzip -qo "$PLUGIN_ZIP" -d "$PLUGINS_DIR"
-                ok "Plugin installed → $PLUGINS_DIR/intellij-mcp/"
-                INSTALLED=$((INSTALLED + 1))
-            fi
-        done
-    fi
-else
-    info "Skipping automatic plugin installation."
-    echo "  Install manually: IntelliJ → Settings → Plugins → ⚙ → Install Plugin from Disk..."
-    printf "  Plugin zip: ${BLUE}%s${NC}\n" "$PLUGIN_ZIP"
+if [[ ${#EXISTING_PLUGIN_PATHS[@]} -gt 0 ]]; then
+    IDE_VERSIONS_CSV=$(
+        printf '%s\n' "${IDE_VERSIONS[@]}" \
+            | sort -u \
+            | tr '\n' ',' \
+            | sed 's/,$//' \
+            | sed 's/,/, /g'
+    )
+    warn "Existing IntelliJ MCP plugin installation detected: $IDE_VERSIONS_CSV"
+    echo "To apply updates, reinstall the plugin."
+    echo ""
+    echo "Uninstall first:"
+    echo "  IntelliJ → Settings → Plugins -> IntelliJ MCP -> (⌄) Uninstall"
 fi
+echo ""
+echo "Install:"
+echo "  Go to IntelliJ → Settings → Plugins → ⚙ → Install Plugin from Disk..."
+echo "  Press Shift+Cmd+G & paste the following plugin path."
+printf "  Plugin zip: ${BLUE}%s${NC}\n" "$PLUGIN_ZIP"
 
 # ── Step 6 (optional): Install Cursor CLI ────────────────────────────
 echo ""
-read -rp "Install the Cursor CLI (cursor command)? [y/N]: " INSTALL_CURSOR_CLI
-if [[ "$INSTALL_CURSOR_CLI" =~ ^[Yy]$ ]]; then
-    step "6/7  Install Cursor CLI"
+step "6/7  Install Cursor CLI"
+if command -v cursor &>/dev/null; then
+    info "Cursor CLI already installed. Skipping installation."
+else
     info "Running Cursor CLI installer..."
     curl https://cursor.com/install -fsS | bash
 
@@ -256,15 +242,14 @@ if [[ "$INSTALL_CURSOR_CLI" =~ ^[Yy]$ ]]; then
     if [[ "$PATH_MODIFIED" -eq 1 ]]; then
         warn "Please open a new terminal session for PATH changes to take effect."
     fi
-else
-    info "Skipping Cursor CLI installation."
 fi
 
 # ── Step 7 (optional): Install glab CLI + auth ───────────────────────
 echo ""
-read -rp "Install gitlab CLI? [y/N]: " INSTALL_GLAB_CLI
-if [[ "$INSTALL_GLAB_CLI" =~ ^[Yy]$ ]]; then
-    step "7/7  Install gitlab CLI"
+step "7/7  Install gitlab CLI"
+if command -v glab &>/dev/null; then
+    info "glab already installed. Skipping installation."
+else
     info "Running: brew install glab"
     if ! brew install glab; then
         err "Failed to install glab via Homebrew."
@@ -288,30 +273,18 @@ if [[ "$INSTALL_GLAB_CLI" =~ ^[Yy]$ ]]; then
             fi
         fi
     fi
-else
-    info "Skipping gitlab CLI installation."
 fi
 
 # ── Summary ──────────────────────────────────────────────────────────
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-if [[ $INSTALLED -gt 0 ]]; then
-    printf "${GREEN}${BOLD}Setup complete!${NC} Plugin installed to %d IDE configuration(s).\n" "$INSTALLED"
-    echo "Restart IntelliJ IDEA to activate the plugin."
-elif [[ "$AUTO_INSTALL_PLUGIN" =~ ^[Yy]$ ]]; then
-    printf "${GREEN}${BOLD}Configuration complete.${NC}\n"
-    printf "${YELLOW}No JetBrains IDE plugin directories found for automatic installation.${NC}\n"
-    echo "Please install the plugin manually:"
-    echo "  IntelliJ → Settings → Plugins → ⚙ → Install Plugin from Disk..."
-    printf "  Path: ${BLUE}%s${NC}\n" "$PLUGIN_ZIP"
-else
-    printf "${GREEN}${BOLD}Setup complete!${NC}\n"
-fi
+printf "${GREEN}${BOLD}Setup complete!${NC}\n"
 echo ""
 echo "  MCP server : $SERVER_SCRIPT"
 echo "  Python     : $PYTHON_BIN"
 echo "  Config     : $CONFIG_DIR/intellij-mcp.properties"
 echo "  Cursor MCP : $CURSOR_MCP_JSON"
+printf "  Plugin zip : ${BLUE}%s${NC}\n" "$PLUGIN_ZIP"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 echo "Happy coding! 🚀🚀"
