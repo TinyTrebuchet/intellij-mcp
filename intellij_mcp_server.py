@@ -176,16 +176,24 @@ def _http_call(
 @mcp.tool(
     description=(
         "Queue an IntelliJ project build asynchronously. "
-        "Set rebuild=true to trigger full rebuild (with dependency fix-up). "
         "Returns a task snapshot; poll with intellij_get_task."
     )
 )
-def intellij_build(projectPath: str, rebuild: bool = False) -> Any:
-    params: List[Tuple[str, Any]] = [
-        ("projectPath", _require_project_path(projectPath)),
-        ("rebuild", str(rebuild).lower()),
-    ]
+def intellij_build(projectPath: str) -> Any:
+    params: List[Tuple[str, Any]] = [("projectPath", _require_project_path(projectPath))]
     return _http_call("/api/v1/commands/build", params=params, method="GET")
+
+
+@mcp.tool(
+    description=(
+        "Queue an IntelliJ project rebuild asynchronously. "
+        "Rebuild applies configured dependency fix-up before invoking IntelliJ rebuild. "
+        "Returns a task snapshot; poll with intellij_get_task."
+    )
+)
+def intellij_rebuild(projectPath: str) -> Any:
+    params: List[Tuple[str, Any]] = [("projectPath", _require_project_path(projectPath))]
+    return _http_call("/api/v1/commands/rebuild", params=params, method="GET")
 
 
 @mcp.tool(

@@ -65,7 +65,7 @@ public final class IdeApi {
         JUnitRunService jUnitRunService = new JUnitRunService(listenerRegistrar);
         this.commandDispatcher = new CommandDispatcher(
             new HandlerRegistry(List.of(
-                new BuildCommandHandler(projectResolver, taskManager, buildService, rebuildService),
+                new BuildCommandHandler(projectResolver, taskManager, buildService),
                 new RebuildCommandHandler(projectResolver, taskManager, rebuildService),
                 new RunTasksCommandHandler(projectResolver, taskManager, gradleTasksService),
                 new RunTestCommandHandler(projectResolver, taskManager, jUnitRunService),
@@ -97,11 +97,7 @@ public final class IdeApi {
     }
 
     public @NotNull CommandTaskSnapshot submitBuildTask(@Nullable Project preferredProject) {
-        return commandDispatcher.dispatch(new BuildCommand(preferredProject, null, false, false));
-    }
-
-    public @NotNull CommandTaskSnapshot submitBuildTask(@Nullable Project preferredProject, boolean rebuild) {
-        return commandDispatcher.dispatch(new BuildCommand(preferredProject, null, false, rebuild));
+        return commandDispatcher.dispatch(new BuildCommand(preferredProject, null, false));
     }
 
     public @NotNull CommandTaskSnapshot submitRunTestTask(
@@ -137,14 +133,7 @@ public final class IdeApi {
     }
 
     public @NotNull CommandTaskSnapshot submitBuildTaskForProjectSelector(@NotNull String preferredProjectPath) {
-        return commandDispatcher.dispatch(new BuildCommand(null, preferredProjectPath, true, false));
-    }
-
-    public @NotNull CommandTaskSnapshot submitBuildTaskForProjectSelector(
-        @NotNull String preferredProjectPath,
-        boolean rebuild
-    ) {
-        return commandDispatcher.dispatch(new BuildCommand(null, preferredProjectPath, true, rebuild));
+        return commandDispatcher.dispatch(new BuildCommand(null, preferredProjectPath, true));
     }
 
     public @NotNull CommandTaskSnapshot submitRunTestTaskForProjectSelector(

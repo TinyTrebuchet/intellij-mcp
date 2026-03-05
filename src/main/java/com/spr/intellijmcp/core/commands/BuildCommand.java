@@ -6,7 +6,6 @@ import org.jetbrains.annotations.Nullable;
 public record BuildCommand(
     @Nullable Project preferredProject,
     @Nullable String preferredProjectPath,
-    boolean requireExplicitWhenAmbiguous,
-    boolean rebuild
+    boolean requireExplicitWhenAmbiguous
 ) implements IdeCommand {
 }

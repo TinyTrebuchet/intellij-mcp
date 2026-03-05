@@ -293,9 +293,8 @@ public final class RemoteCommandServerService implements Disposable {
         if (projectPath == null) {
             return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
         }
-        boolean rebuild = parseBooleanParam(queryParams.first("rebuild"), false);
         try {
-            CommandTaskSnapshot task = ideApi().submitBuildTaskForProjectSelector(projectPath, rebuild);
+            CommandTaskSnapshot task = ideApi().submitBuildTaskForProjectSelector(projectPath);
             return jsonResponse(202, task.toJson());
         } catch (NoSuchElementException exception) {
             return jsonError(404, exception.getMessage());
