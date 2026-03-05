@@ -13,13 +13,51 @@ An IntelliJ plugin that exposes IDE capabilities (build, test, code intelligence
 
 ## Setup
 
-Download `setup.sh` from this repository and run:
+Run the installer tool:
 
 ```bash
 bash setup.sh
 ```
 
-The script will walk you through downloading artifacts, setting up the Python MCP bridge, configuring Cursor, and installing the IntelliJ plugin.
+The tool can run end-to-end setup or individual tasks (plugin update, MCP install/reinstall, glab setup, Cursor CLI setup, and symlink utilities).
+
+## Usage
+
+Interactive mode (recommended):
+
+```bash
+./setup.sh
+```
+
+Direct commands:
+
+```bash
+./setup.sh plugin
+./setup.sh mcps
+./setup.sh mcps --reinstall
+./setup.sh glab
+./setup.sh cursor-cli
+./setup.sh all
+```
+
+Single source of truth helpers:
+
+```bash
+# Create Cursor command file + symlink into .agents and .claude
+./setup.sh link-cursor --kind command --name my-workflow.md --base-dir /path/to/repo
+
+# Create Cursor rule file + symlink into .agents and .claude
+./setup.sh link-cursor --kind rule --name enforce-style.mdc --base-dir /path/to/repo
+
+# Link CLAUDE.md to an AGENTS file in a target directory
+./setup.sh link-claude --agents-file AGENTS.md --dir /path/to/repo
+```
+
+See full CLI help:
+
+```bash
+./setup.sh help
+```
 
 ### Plugin installation without restarting IntelliJ
 
