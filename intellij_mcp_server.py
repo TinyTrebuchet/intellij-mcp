@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
 from typing import Any, List, Optional, Set, Tuple, Union
 from urllib import error as urlerror
 from urllib import parse as urlparse
@@ -95,6 +97,25 @@ def _normalize_run_test_targets(targets: List[str]) -> List[str]:
     return deduped
 
 
+def _normalize_files(files: List[str]) -> List[str]:
+    values: List[str] = []
+    for raw in files:
+        if raw is None:
+            continue
+        normalized = str(raw).strip()
+        if normalized:
+            values.append(normalized)
+    deduped: List[str] = []
+    seen: Set[str] = set()
+    for value in values:
+        if value not in seen:
+            deduped.append(value)
+            seen.add(value)
+    if not deduped:
+        raise ValueError("files must contain at least one file path.")
+    return deduped
+
+
 def _normalize_gradle_tasks(tasks: Union[str, List[str], None]) -> List[str]:
     if tasks is None:
         return []
@@ -169,6 +190,92 @@ def _http_call(
             f"Unable to connect to IntelliJ MCP server at {BASE_URL}. "
             "Ensure IntelliJ is open and the plugin server is running."
         ) from exc
+
+
+def _require_task_id(task_id: str) -> str:
+    normalized = task_id.strip()
+    if not normalized:
+        raise ValueError("taskId is required.")
+    return normalized
+
+
+def _require_revision(revision: str) -> str:
+    normalized = revision.strip()
+    if not normalized:
+        raise ValueError("revision is required.")
+    return normalized
+
+
+def _to_relative_project_path(project_path: str, file_path: str) -> str:
+    normalized_project_path = os.path.abspath(project_path)
+    normalized_file_path = os.path.abspath(file_path)
+    try:
+        relative_path = os.path.relpath(normalized_file_path, normalized_project_path)
+    except ValueError:
+        return file_path.replace("\\", "/")
+    return relative_path.replace("\\", "/")
+
+
+def _normalize_coverage_file_path(project_path: str, file_path: str) -> str:
+    normalized = file_path.strip().replace("\\", "/")
+    if os.path.isabs(normalized):
+        return _to_relative_project_path(project_path, normalized)
+    return normalized
+
+
+def _git_modified_lines(project_path: str, revision: str, file_path: str) -> List[int]:
+    relative_file_path = _normalize_coverage_file_path(project_path, file_path)
+    completed = subprocess.run(
+        ["git", "-C", project_path, "diff", "--unified=0", revision, "--", relative_file_path],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    modified_lines: Set[int] = set()
+    for line in completed.stdout.splitlines():
+        if not line.startswith("@@"):
+            continue
+        match = re.search(r"\+(\d+)(?:,(\d+))?", line)
+        if match is None:
+            continue
+        start = int(match.group(1))
+        count = int(match.group(2) or "1")
+        if count <= 0:
+            continue
+        for line_number in range(start, start + count):
+            modified_lines.add(line_number)
+    return sorted(modified_lines)
+
+
+def _expand_ranges(ranges: List[List[int]]) -> Set[int]:
+    values: Set[int] = set()
+    for raw_range in ranges:
+        if not isinstance(raw_range, list) or len(raw_range) != 2:
+            continue
+        start = int(raw_range[0])
+        end = int(raw_range[1])
+        if end < start:
+            start, end = end, start
+        for value in range(start, end + 1):
+            values.add(value)
+    return values
+
+
+def _collapse_lines(lines: List[int]) -> str:
+    if not lines:
+        return ""
+    parts: List[str] = []
+    start = lines[0]
+    end = lines[0]
+    for value in lines[1:]:
+        if value == end + 1:
+            end = value
+            continue
+        parts.append(str(start) if start == end else f"{start}-{end}")
+        start = value
+        end = value
+    parts.append(str(start) if start == end else f"{start}-{end}")
+    return ", ".join(parts)
 
 
 @mcp.tool(
@@ -411,6 +518,128 @@ def intellij_decompile_jar_class(
         ("projectPath", _require_project_path(projectPath)),
     ]
     return _http_call("/api/v1/queries/decompile", params=params, method="GET")
+
+
+@mcp.tool(
+    description=(
+        "Compute diff-aware coverage for specific files from a completed RUN_TEST_COVERAGE task. "
+        "Uses git diff against revision to find modified lines, then intersects them with the stored coverage report."
+    )
+)
+def intellij_diff_test_coverage(
+    taskId: str,
+    revision: str,
+    files: List[str],
+    projectPath: str,
+) -> Any:
+    normalized_task_id = _require_task_id(taskId)
+    normalized_revision = _require_revision(revision)
+    normalized_project_path = _require_project_path(projectPath)
+    normalized_files = _normalize_files(files)
+
+    task_payload = _http_call(
+        f"/api/v1/tasks/{urlparse.quote(normalized_task_id, safe='')}",
+        method="GET",
+    )
+    if not isinstance(task_payload, dict):
+        raise RuntimeError("Task lookup returned an unexpected payload.")
+    if task_payload.get("taskType") != "RUN_TEST_COVERAGE":
+        raise ValueError(f"taskId {normalized_task_id} is not a RUN_TEST_COVERAGE task.")
+    if task_payload.get("state") != "SUCCEEDED":
+        raise ValueError(f"taskId {normalized_task_id} must be SUCCEEDED before coverage can be analyzed.")
+
+    coverage_payload = _http_call(
+        f"/api/v1/tasks/{urlparse.quote(normalized_task_id, safe='')}/coverage",
+        method="GET",
+    )
+    if not isinstance(coverage_payload, dict):
+        raise RuntimeError("Coverage report returned an unexpected payload.")
+
+    coverage_files = coverage_payload.get("files")
+    if not isinstance(coverage_files, list):
+        raise RuntimeError("Coverage report is missing files[].")
+
+    coverage_by_path = {
+        str(entry.get("relativePath")).replace("\\", "/"): entry
+        for entry in coverage_files
+        if isinstance(entry, dict) and entry.get("relativePath")
+    }
+
+    file_results: List[dict[str, Any]] = []
+    total_modified_lines = 0
+    total_uncovered_lines = 0
+    total_executable_lines = 0
+    total_covered_lines = 0
+
+    for raw_file in normalized_files:
+        relative_path = _normalize_coverage_file_path(normalized_project_path, raw_file)
+        modified_lines = _git_modified_lines(normalized_project_path, normalized_revision, raw_file)
+        coverage_entry = coverage_by_path.get(relative_path)
+
+        uncovered_modified_lines: List[int] = []
+        executable_lines = 0
+        covered_lines = 0
+        coverage_pct = 0.0
+        if coverage_entry is not None:
+            missed_line_ranges = coverage_entry.get("missedLineRanges") or []
+            missed_lines = _expand_ranges(missed_line_ranges)
+            uncovered_modified_lines = [line for line in modified_lines if line in missed_lines]
+            executable_lines = int(coverage_entry.get("executableLines") or 0)
+            covered_lines = int(coverage_entry.get("coveredLines") or 0)
+            coverage_pct = float(coverage_entry.get("coveragePct") or 0.0)
+
+        total_modified_lines += len(modified_lines)
+        total_uncovered_lines += len(uncovered_modified_lines)
+        total_executable_lines += executable_lines
+        total_covered_lines += covered_lines
+
+        file_results.append({
+            "file": relative_path,
+            "modifiedLines": modified_lines,
+            "modifiedLinesCount": len(modified_lines),
+            "uncoveredLines": uncovered_modified_lines,
+            "uncoveredLinesCount": len(uncovered_modified_lines),
+            "uncoveredLinesDisplay": _collapse_lines(uncovered_modified_lines),
+            "executableLines": executable_lines,
+            "coveredLines": covered_lines,
+            "missedLinesCount": int(coverage_entry.get("missedLinesCount") or 0) if coverage_entry else 0,
+            "fileCoveragePct": coverage_pct,
+            "coverageFound": coverage_entry is not None,
+        })
+
+    total_coverage_pct = 0.0
+    if total_executable_lines > 0:
+        total_coverage_pct = (total_covered_lines * 100.0) / total_executable_lines
+
+    summary_lines: List[str] = [
+        f"Total Coverage: {total_coverage_pct:.1f}%",
+        "",
+        f"Lines Modified: {total_modified_lines}",
+        "",
+        f"Uncovered Lines: {total_uncovered_lines}",
+    ]
+    for file_result in file_results:
+        summary_lines.extend([
+            "",
+            f"File: {file_result['file']}",
+            "",
+            "",
+            "Uncovered Lines: "
+            + (file_result["uncoveredLinesDisplay"] if file_result["uncoveredLinesDisplay"] else "None"),
+            "",
+            f"File Coverage: {file_result['fileCoveragePct']:.1f}%",
+        ])
+
+    return {
+        "taskId": normalized_task_id,
+        "revision": normalized_revision,
+        "projectPath": normalized_project_path,
+        "totalCoveragePct": round(total_coverage_pct, 2),
+        "linesModified": total_modified_lines,
+        "uncoveredLines": total_uncovered_lines,
+        "files": file_results,
+        "summaryText": "\n".join(summary_lines),
+    }
 
 
 if __name__ == "__main__":
