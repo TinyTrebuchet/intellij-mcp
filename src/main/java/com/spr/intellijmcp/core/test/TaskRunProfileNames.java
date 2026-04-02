@@ -6,6 +6,7 @@ import com.spr.intellijmcp.core.TestTargetParser.TestTargetGroup;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public final class TaskRunProfileNames {
@@ -15,6 +16,27 @@ public final class TaskRunProfileNames {
     }
 
     public static @NotNull String forTarget(@NotNull String targetExpression) {
+        return forTargets(List.of(targetExpression));
+    }
+
+    public static @NotNull String forTargets(@NotNull List<String> targetExpressions) {
+        List<String> labels = new ArrayList<>();
+        for (String targetExpression : targetExpressions) {
+            String normalized = forSingleTarget(targetExpression);
+            if (!normalized.isBlank()) {
+                labels.add(normalized);
+            }
+        }
+        if (labels.isEmpty()) {
+            return "";
+        }
+        if (labels.size() == 1) {
+            return labels.get(0);
+        }
+        return labels.size() + " targets: " + String.join(" | ", labels);
+    }
+
+    private static @NotNull String forSingleTarget(@NotNull String targetExpression) {
         TestTargetGroup target = TestTargetParser.parseGroup(targetExpression);
         if (target == null) {
             return targetExpression;

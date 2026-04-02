@@ -72,15 +72,25 @@ public final class UsageLookupService {
         UsageTarget usageTarget = parseUsageTarget(normalizedTarget);
 
         return ReadAction.compute(() -> {
-            GlobalSearchScope scope = GlobalSearchScope.projectScope(project);
+            GlobalSearchScope targetResolutionScope = GlobalSearchScope.allScope(project);
+            GlobalSearchScope usageSearchScope = GlobalSearchScope.projectScope(project);
             JavaPsiFacade psiFacade = JavaPsiFacade.getInstance(project);
             if (usageTarget instanceof ClassUsageTarget classUsageTarget) {
-                return resolveClassUsages(project, psiFacade, scope, classUsageTarget, effectiveLimit, effectiveOffset);
+                return resolveClassUsages(
+                    project,
+                    psiFacade,
+                    targetResolutionScope,
+                    usageSearchScope,
+                    classUsageTarget,
+                    effectiveLimit,
+                    effectiveOffset
+                );
             }
             return resolveMethodUsages(
                 project,
                 psiFacade,
-                scope,
+                targetResolutionScope,
+                usageSearchScope,
                 (MethodUsageTarget) usageTarget,
                 effectiveLimit,
                 effectiveOffset
@@ -91,12 +101,13 @@ public final class UsageLookupService {
     private static @NotNull UsageLookupResult resolveClassUsages(
         @NotNull Project project,
         @NotNull JavaPsiFacade psiFacade,
-        @NotNull GlobalSearchScope scope,
+        @NotNull GlobalSearchScope targetResolutionScope,
+        @NotNull GlobalSearchScope usageSearchScope,
         @NotNull ClassUsageTarget target,
         int limit,
         int offset
     ) {
-        PsiClass targetClass = resolvePsiClass(project, psiFacade, target.classRef(), scope);
+        PsiClass targetClass = resolvePsiClass(project, psiFacade, target.classRef(), targetResolutionScope);
         if (targetClass == null) {
             return emptyResult(
                 project.getName(),
@@ -107,19 +118,20 @@ public final class UsageLookupService {
                 "Class not found: " + target.classRef()
             );
         }
-        List<UsageLookupResult.UsageEntry> usages = collectUsages(project, targetClass, scope);
+        List<UsageLookupResult.UsageEntry> usages = collectUsages(project, targetClass, usageSearchScope);
         return paginatedResult(project.getName(), target.rawInput(), "CLASS", usages, limit, offset, null);
     }
 
     private static @NotNull UsageLookupResult resolveMethodUsages(
         @NotNull Project project,
         @NotNull JavaPsiFacade psiFacade,
-        @NotNull GlobalSearchScope scope,
+        @NotNull GlobalSearchScope targetResolutionScope,
+        @NotNull GlobalSearchScope usageSearchScope,
         @NotNull MethodUsageTarget target,
         int limit,
         int offset
     ) {
-        PsiClass psiClass = resolvePsiClass(project, psiFacade, target.classRef(), scope);
+        PsiClass psiClass = resolvePsiClass(project, psiFacade, target.classRef(), targetResolutionScope);
         if (psiClass == null) {
             return emptyResult(
                 project.getName(),
@@ -140,7 +152,7 @@ public final class UsageLookupService {
             return emptyResult(project.getName(), target.rawInput(), "METHOD", limit, offset, status);
         }
 
-        List<UsageLookupResult.UsageEntry> usages = collectUsages(project, targetMethod, scope);
+        List<UsageLookupResult.UsageEntry> usages = collectUsages(project, targetMethod, usageSearchScope);
         return paginatedResult(project.getName(), target.rawInput(), "METHOD", usages, limit, offset, null);
     }
 

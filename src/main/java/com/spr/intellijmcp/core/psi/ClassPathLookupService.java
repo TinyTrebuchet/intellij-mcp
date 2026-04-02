@@ -21,7 +21,7 @@ public final class ClassPathLookupService {
         List<String> normalizedFqcns = normalizeFqcnInputs(fqcnInputs);
         List<ClassPathLookupResult.ClassPathLookupEntry> entries = ReadAction.compute(() -> {
             List<ClassPathLookupResult.ClassPathLookupEntry> computedEntries = new ArrayList<>();
-            GlobalSearchScope scope = GlobalSearchScope.projectScope(project);
+            GlobalSearchScope scope = GlobalSearchScope.allScope(project);
             JavaPsiFacade psiFacade = JavaPsiFacade.getInstance(project);
             for (String fqcn : normalizedFqcns) {
                 PsiClass psiClass = psiFacade.findClass(fqcn, scope);
@@ -38,7 +38,7 @@ public final class ClassPathLookupService {
                     computedEntries.add(new ClassPathLookupResult.ClassPathLookupEntry(
                         fqcn,
                         null,
-                        "Class resolved outside project content."
+                        "Class resolved, but source path is unavailable."
                     ));
                     continue;
                 }

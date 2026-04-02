@@ -21,6 +21,21 @@ public final class TestTargetParser {
         return new TestTarget(group.className(), group.methodName());
     }
 
+    public static @NotNull List<TestTargetGroup> parseGroups(@NotNull List<String> inputs) {
+        List<TestTargetGroup> groups = new ArrayList<>();
+        for (String input : inputs) {
+            if (input == null) {
+                continue;
+            }
+            TestTargetGroup group = parseGroup(input);
+            if (group == null) {
+                return List.of();
+            }
+            groups.add(group);
+        }
+        return List.copyOf(groups);
+    }
+
     public static @Nullable TestTargetGroup parseGroup(@NotNull String input) {
         String normalized = input.trim();
         if (normalized.isEmpty()) {

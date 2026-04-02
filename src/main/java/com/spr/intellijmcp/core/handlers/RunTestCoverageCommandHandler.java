@@ -34,9 +34,13 @@ public final class RunTestCoverageCommandHandler implements CommandHandler<RunTe
 
     @Override
     public @NotNull CommandTaskSnapshot handle(@NotNull RunTestCoverageCommand command) {
-        String normalizedTarget = command.targetExpression().trim();
-        if (normalizedTarget.isEmpty()) {
-            throw new IllegalArgumentException("Target is required.");
+        List<String> normalizedTargets = command.targetExpressions().stream()
+            .map(String::trim)
+            .filter(value -> !value.isEmpty())
+            .distinct()
+            .toList();
+        if (normalizedTargets.isEmpty()) {
+            throw new IllegalArgumentException("At least one target is required.");
         }
         List<String> packageFilters = normalizePackageFilters(command.packageFilters());
         if (packageFilters.isEmpty()) {
@@ -51,8 +55,8 @@ public final class RunTestCoverageCommandHandler implements CommandHandler<RunTe
         return taskManager.submit(
             project,
             TaskType.RUN_TEST_COVERAGE,
-            normalizedTarget,
-            taskContext -> jUnitRunService.runWithCoverage(project, normalizedTarget, packageFilters, taskContext)
+            String.join(" | ", normalizedTargets),
+            taskContext -> jUnitRunService.runWithCoverage(project, normalizedTargets, packageFilters, taskContext)
         );
     }
 

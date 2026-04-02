@@ -7,7 +7,7 @@ An IntelliJ plugin that exposes IDE capabilities (build, test, code intelligence
 - **Project Build & Rebuild** -- trigger incremental builds or full rebuilds, with optional dependency fix-up before rebuild.
 - **Gradle Task Runner** -- run configured Gradle tasks through IntelliJ's managed Gradle runner.
 - **JUnit Test Execution** -- run individual test classes or methods, with optional code coverage reporting.
-- **Code Intelligence Queries** -- resolve class paths, find implementations, find usages, and retrieve lint diagnostics using IntelliJ's indexes.
+- **Code Intelligence Queries** -- resolve class paths, find implementations, find usages, retrieve lint diagnostics, and decompile classes from jar files using IntelliJ's indexes and decompiler.
 - **Async Task Model** -- all operations are non-blocking; submit a command, get a task ID, poll for completion.
 - **IDE Tool Window** -- a right-side panel with dedicated sections for build, test, and LSP actions, plus a live task list.
 
@@ -16,47 +16,57 @@ An IntelliJ plugin that exposes IDE capabilities (build, test, code intelligence
 Run the installer tool:
 
 ```bash
-bash setup.sh
+bash ai-agent-setup.sh
 ```
 
-The tool can run end-to-end setup or individual tasks (plugin update, MCP install/reinstall, glab setup, Cursor CLI setup, and symlink utilities).
+The tool can run end-to-end setup or individual tasks (plugin update, glab setup, Cursor CLI setup, and symlink utilities).
 
 ## Usage
 
 Interactive mode (recommended):
 
 ```bash
-./setup.sh
+./ai-agent-setup.sh
 ```
 
 Direct commands:
 
 ```bash
-./setup.sh plugin
-./setup.sh mcps
-./setup.sh mcps --reinstall
-./setup.sh glab
-./setup.sh cursor-cli
-./setup.sh all
+./ai-agent-setup.sh plugin
+./ai-agent-setup.sh glab
+./ai-agent-setup.sh cursor-cli
+./ai-agent-setup.sh all
 ```
 
 Single source of truth helpers:
 
 ```bash
 # Create Cursor command file + symlink into .agents and .claude
-./setup.sh link-cursor --kind command --name my-workflow.md --base-dir /path/to/repo
+./ai-agent-setup.sh link-artifact --action create --kind command --name my-workflow.md --base-dir /path/to/repo
 
-# Create Cursor rule file + symlink into .agents and .claude
-./setup.sh link-cursor --kind rule --name enforce-style.mdc --base-dir /path/to/repo
+# Create Cursor rule file (.mdc source) + .md symlink into .agents and .claude
+./ai-agent-setup.sh link-artifact --action create --kind rule --name enforce-style.mdc --base-dir /path/to/repo
 
-# Link CLAUDE.md to an AGENTS file in a target directory
-./setup.sh link-claude --agents-file AGENTS.md --dir /path/to/repo
+# Create Cursor rule file (.md source) + .md symlink into .agents and .claude
+./ai-agent-setup.sh link-artifact --action create --kind rule --name enforce-style.md --base-dir /path/to/repo
+
+# Create/link AGENTS.md and symlink CLAUDE.md -> AGENTS.md
+./ai-agent-setup.sh link-artifact --action create --kind agents --agents-file AGENTS.md --dir /path/to/repo
+
+# Delete command/rule/AGENTS.md and corresponding symlinks
+./ai-agent-setup.sh link-artifact --action delete --kind command --name my-workflow.md --base-dir /path/to/repo
+./ai-agent-setup.sh link-artifact --action delete --kind rule --name enforce-style.mdc --base-dir /path/to/repo
+./ai-agent-setup.sh link-artifact --action delete --kind agents --agents-file AGENTS.md --dir /path/to/repo
 ```
+
+Rule note: `.cursor/rules` supports both `.md` and `.mdc` source files. `.claude` and `.agents` symlink names are always `.md`.
+
+Note: artifact create/delete operations auto-stage touched files in git when run inside a git repository.
 
 See full CLI help:
 
 ```bash
-./setup.sh help
+./ai-agent-setup.sh help
 ```
 
 ### Plugin installation without restarting IntelliJ

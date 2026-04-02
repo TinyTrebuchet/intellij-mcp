@@ -37,19 +37,21 @@ Notes:
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/commands/tests/run`
-- **Required query params (one of):**
+- **Required query params:**
+  - `projectPath` (or `basePath`): absolute IntelliJ project base path.
+  - At least one test target, using any of:
   - `target=<fullyQualifiedClassName>`
   - `target=<fullyQualifiedClassName#methodName>`
   - `target=<fullyQualifiedClassName,method1,method2,...>`
+  - Repeat `target` to run across multiple classes/method groups
   - `class=<fullyQualifiedClassName>&method=<methodName>`
   - `class=<fullyQualifiedClassName>&methods=<method1,method2,...>`
   - `class=<fullyQualifiedClassName>&method=<method1>&method=<method2>` (repeatable)
-- **Required query params:**
-  - `projectPath` (or `basePath`): absolute IntelliJ project base path.
 
 Notes:
 - `target` format supports `ClassName#methodName`.
 - `target` also supports grouped methods from same class: `ClassName,method1,method2`.
+- Multiple `target` params can span multiple classes in a single run configuration.
 - If using `#` inside URLs, encode it as `%23`.
 
 ### 5) Trigger JUnit Test With Coverage
@@ -57,22 +59,24 @@ Notes:
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/commands/tests/coverage`
 - **Required query params:**
+  - `projectPath` (or `basePath`): absolute IntelliJ project base path.
+  - `packages=<commaSeparatedPackagePrefixes>`
+  - At least one test target, using any of:
   - `target=<fullyQualifiedClassName>`
   - `target=<fullyQualifiedClassName#methodName>`
   - `target=<fullyQualifiedClassName,method1,method2,...>`
+  - Repeat `target` to run across multiple classes/method groups
   - `class=<fullyQualifiedClassName>&method=<methodName>`
   - `class=<fullyQualifiedClassName>&methods=<method1,method2,...>`
   - `class=<fullyQualifiedClassName>&method=<method1>&method=<method2>` (repeatable)
-  - `packages=<commaSeparatedPackagePrefixes>`
-  - `projectPath` (or `basePath`): absolute IntelliJ project base path.
 
 Behavior:
-- Runs the selected test with IntelliJ coverage executor.
+- Runs the selected tests with IntelliJ coverage executor.
 - Applies package filters to IntelliJ native coverage patterns and to exported report filtering.
 - Excludes boilerplate methods and trivial field getters/setters from exported line coverage stats.
 
 Example:
-`/api/v1/commands/tests/coverage?target=com.example.MyTest%23testMethod&packages=com.example.service,com.example.core`
+`/api/v1/commands/tests/coverage?target=com.example.FooTest%23testA&target=com.example.BarTest&packages=com.example.service,com.example.core`
 
 ### 6) Query Task Status
 
@@ -193,7 +197,28 @@ Response:
 Example:
 `/api/v1/projects/is-running?projectPath=/Users/me/repos/my-project`
 
-### 13) Cancel Queued Task
+### 13) Decompile Class From Jar
+
+- **Method:** `GET` or `POST`
+- **Path:** `/api/v1/queries/decompile`
+- **Behavior:** Returns IntelliJ source text or decompiled text for a class located in the given jar.
+- **Required query params:**
+  - `projectPath` (or `basePath`): absolute IntelliJ project base path.
+  - `jarPath` (or `jar`): absolute path to the jar file.
+  - `fqcn` (or `class`/`name`): fully-qualified class name.
+
+Response fields:
+- `jarPath`
+- `fqcn`
+- `entryPath`
+- `contentOrigin` (`SOURCE` or `DECOMPILED`)
+- `content`
+- `statusMessage`
+
+Example:
+`/api/v1/queries/decompile?projectPath=/Users/me/repos/app&jarPath=/Users/me/.gradle/caches/modules-2/files-2.1/com.google.guava/guava/33.2.1-jre/guava-33.2.1-jre.jar&fqcn=com.google.common.collect.ImmutableList`
+
+### 14) Cancel Queued Task
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/tasks/<taskId>:cancel`

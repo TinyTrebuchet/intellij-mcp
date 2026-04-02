@@ -39,20 +39,20 @@ public final class JUnitRunService {
         this.executionListenerRegistrar = executionListenerRegistrar;
     }
 
-    public void run(@NotNull Project project, @NotNull String targetExpression, @NotNull TaskContext taskContext) {
+    public void run(@NotNull Project project, @NotNull List<String> targetExpressions, @NotNull TaskContext taskContext) {
         executionListenerRegistrar.ensureRegistered(project);
-        taskContext.appendOutput("[START] Preparing JUnit run for " + targetExpression + "\n");
-        runInternal(project, targetExpression, taskContext, false, List.of());
+        taskContext.appendOutput("[START] Preparing JUnit run for " + joinTargets(targetExpressions) + "\n");
+        runInternal(project, targetExpressions, taskContext, false, List.of());
     }
 
     public void runWithCoverage(
         @NotNull Project project,
-        @NotNull String targetExpression,
+        @NotNull List<String> targetExpressions,
         @NotNull List<String> packageFilters,
         @NotNull TaskContext taskContext
     ) {
         executionListenerRegistrar.ensureRegistered(project);
-        taskContext.appendOutput("[START] Preparing JUnit coverage run for " + targetExpression + "\n");
+        taskContext.appendOutput("[START] Preparing JUnit coverage run for " + joinTargets(targetExpressions) + "\n");
         List<String> normalizedPackageFilters = normalizePackageFilters(packageFilters);
         if (normalizedPackageFilters.isEmpty()) {
             taskContext.fail("At least one package filter is required for coverage.");
@@ -60,38 +60,50 @@ public final class JUnitRunService {
             return;
         }
         executionListenerRegistrar.registerCoverageTask(taskContext.taskId(), normalizedPackageFilters);
-        runInternal(project, targetExpression, taskContext, true, normalizedPackageFilters);
+        runInternal(project, targetExpressions, taskContext, true, normalizedPackageFilters);
     }
 
     private void runInternal(
         @NotNull Project project,
-        @NotNull String targetExpression,
+        @NotNull List<String> targetExpressions,
         @NotNull TaskContext taskContext,
         boolean withCoverage,
         @NotNull List<String> packageFilters
     ) {
-        TestTargetGroup target = TestTargetParser.parseGroup(targetExpression);
-        if (target == null) {
-            taskContext.fail("Invalid target. Use com.example.MyTest, com.example.MyTest#testMethod, or com.example.MyTest,method1,method2.");
+        List<String> normalizedTargets = targetExpressions.stream()
+            .map(String::trim)
+            .filter(value -> !value.isEmpty())
+            .distinct()
+            .toList();
+        List<TestTargetGroup> targets = TestTargetParser.parseGroups(normalizedTargets);
+        if (targets.isEmpty()) {
+            taskContext.fail(
+                "Invalid targets. Use one or more of: com.example.MyTest, com.example.MyTest#testMethod, or com.example.MyTest,method1,method2."
+            );
             taskContext.appendOutput("[ERROR] Invalid target expression.\n");
             clearCoverageRegistrationIfNeeded(withCoverage, taskContext);
             return;
         }
 
-        PsiClass psiClass = ReadAction.compute(
-            () -> JavaPsiFacade.getInstance(project)
-                .findClass(target.className(), GlobalSearchScope.projectScope(project))
-        );
-        if (psiClass == null) {
-            taskContext.fail("Could not find class: " + target.className());
-            taskContext.appendOutput("[ERROR] Class not found: " + target.className() + "\n");
+        ResolvedTargets resolvedTargets = ReadAction.compute(() -> resolveTargets(project, targets));
+        if (!resolvedTargets.missingClasses().isEmpty()) {
+            String missingClasses = String.join(", ", resolvedTargets.missingClasses());
+            taskContext.fail("Could not find classes: " + missingClasses);
+            taskContext.appendOutput("[ERROR] Classes not found: " + missingClasses + "\n");
+            clearCoverageRegistrationIfNeeded(withCoverage, taskContext);
+            return;
+        }
+        if (!resolvedTargets.missingMethods().isEmpty()) {
+            String missingMethods = String.join(", ", resolvedTargets.missingMethods());
+            taskContext.fail("Could not find test methods: " + missingMethods);
+            taskContext.appendOutput("[ERROR] Methods not found: " + missingMethods + "\n");
             clearCoverageRegistrationIfNeeded(withCoverage, taskContext);
             return;
         }
 
         RunnerAndConfigurationSettings settings;
         try {
-            settings = createJUnitSettings(project, psiClass, target.methodNames(), taskContext.taskId(), targetExpression);
+            settings = createJUnitSettings(project, resolvedTargets.targets(), taskContext.taskId(), normalizedTargets);
         } catch (NoClassDefFoundError classLoadingFailure) {
             taskContext.fail("JUnit runtime classes are unavailable. Ensure the JUnit plugin is enabled in the IDE.");
             taskContext.appendOutput("[ERROR] JUnit runtime classes unavailable.\n");
@@ -212,12 +224,15 @@ public final class JUnitRunService {
         return packageFilter.trim();
     }
 
+    private static @NotNull String joinTargets(@NotNull List<String> targetExpressions) {
+        return String.join(" | ", targetExpressions);
+    }
+
     private @Nullable RunnerAndConfigurationSettings createJUnitSettings(
         @NotNull Project project,
-        @NotNull PsiClass psiClass,
-        @NotNull List<String> methodNames,
+        @NotNull List<ResolvedTarget> resolvedTargets,
         @NotNull String taskId,
-        @NotNull String targetExpression
+        @NotNull List<String> targetExpressions
     ) {
         JUnitConfigurationType configurationType =
             ConfigurationTypeUtil.findConfigurationType(JUnitConfigurationType.class);
@@ -226,68 +241,101 @@ public final class JUnitRunService {
             return null;
         }
         ConfigurationFactory factory = factories[0];
-
-        String className = ReadAction.compute(psiClass::getQualifiedName);
-        if (className == null || className.isBlank()) {
+        if (resolvedTargets.isEmpty()) {
             return null;
         }
 
-        String configurationName = TaskRunProfileNames.forTarget(targetExpression);
+        String configurationName = TaskRunProfileNames.forTargets(targetExpressions);
         RunManager runManager = RunManager.getInstance(project);
         RunnerAndConfigurationSettings settings = runManager.createConfiguration(configurationName, factory);
         JUnitConfiguration configuration = (JUnitConfiguration) settings.getConfiguration();
 
         JUnitConfiguration.Data data = configuration.getPersistentData();
-        data.MAIN_CLASS_NAME = className;
+        data.TEST_OBJECT = JUnitConfiguration.TEST_PATTERN;
+        data.METHOD_NAME = "";
 
-        if (methodNames.isEmpty()) {
-            data.TEST_OBJECT = JUnitConfiguration.TEST_CLASS;
-            data.METHOD_NAME = "";
-        } else if (methodNames.size() == 1) {
-            String methodName = methodNames.get(0);
-            boolean methodExists = ReadAction.compute(() -> {
-                PsiMethod[] methods = psiClass.findMethodsByName(methodName, true);
-                return methods.length > 0;
-            });
-            if (!methodExists) {
-                return null;
-            }
-            data.TEST_OBJECT = JUnitConfiguration.TEST_METHOD;
-            data.METHOD_NAME = methodName;
-        } else {
-            Set<String> missingMethods = ReadAction.compute(() -> {
-                Set<String> missing = new LinkedHashSet<>();
-                for (String methodName : methodNames) {
-                    PsiMethod[] methods = psiClass.findMethodsByName(methodName, true);
-                    if (methods.length == 0) {
-                        missing.add(methodName);
-                    }
+        ResolvedTarget firstTarget = resolvedTargets.get(0);
+        data.MAIN_CLASS_NAME = firstTarget.className();
+        try {
+            Method setPatternsMethod = data.getClass().getMethod("setPatterns", Set.class);
+            LinkedHashSet<String> patterns = new LinkedHashSet<>();
+            for (ResolvedTarget resolvedTarget : resolvedTargets) {
+                if (resolvedTarget.methodNames().isEmpty()) {
+                    patterns.add(resolvedTarget.className());
+                    continue;
                 }
-                return missing;
-            });
-            if (!missingMethods.isEmpty()) {
-                return null;
-            }
-            data.TEST_OBJECT = JUnitConfiguration.TEST_PATTERN;
-            data.METHOD_NAME = "";
-            try {
-                Method setPatternsMethod = data.getClass().getMethod("setPatterns", Set.class);
-                LinkedHashSet<String> patterns = new LinkedHashSet<>();
-                for (String methodName : methodNames) {
-                    patterns.add(className + "," + methodName);
+                for (String methodName : resolvedTarget.methodNames()) {
+                    patterns.add(resolvedTarget.className() + "," + methodName);
                 }
-                setPatternsMethod.invoke(data, patterns);
-            } catch (ReflectiveOperationException reflectionFailure) {
-                return null;
             }
+            setPatternsMethod.invoke(data, patterns);
+        } catch (ReflectiveOperationException reflectionFailure) {
+            return null;
         }
 
-        Module module = ReadAction.compute(() -> ModuleUtilCore.findModuleForPsiElement(psiClass));
+        Module module = firstTarget.module();
         if (module != null) {
             configuration.setModule(module);
         }
         executionListenerRegistrar.registerRunProfileTask(configurationName, taskId);
 
         return settings;
+    }
+
+    private static @NotNull ResolvedTargets resolveTargets(
+        @NotNull Project project,
+        @NotNull List<TestTargetGroup> targets
+    ) {
+        JavaPsiFacade psiFacade = JavaPsiFacade.getInstance(project);
+        GlobalSearchScope scope = GlobalSearchScope.projectScope(project);
+
+        List<ResolvedTarget> resolvedTargets = new ArrayList<>();
+        List<String> missingClasses = new ArrayList<>();
+        List<String> missingMethods = new ArrayList<>();
+        for (TestTargetGroup target : targets) {
+            PsiClass psiClass = psiFacade.findClass(target.className(), scope);
+            if (psiClass == null) {
+                missingClasses.add(target.className());
+                continue;
+            }
+
+            String qualifiedName = psiClass.getQualifiedName();
+            if (qualifiedName == null || qualifiedName.isBlank()) {
+                missingClasses.add(target.className());
+                continue;
+            }
+
+            List<String> methodNames = new ArrayList<>();
+            for (String methodName : target.methodNames()) {
+                PsiMethod[] methods = psiClass.findMethodsByName(methodName, true);
+                if (methods.length == 0) {
+                    missingMethods.add(qualifiedName + "#" + methodName);
+                    continue;
+                }
+                methodNames.add(methodName);
+            }
+            if (!target.methodNames().isEmpty() && methodNames.size() != target.methodNames().size()) {
+                continue;
+            }
+
+            Module module = ModuleUtilCore.findModuleForPsiElement(psiClass);
+            resolvedTargets.add(new ResolvedTarget(qualifiedName, List.copyOf(methodNames), module));
+        }
+
+        return new ResolvedTargets(List.copyOf(resolvedTargets), List.copyOf(missingClasses), List.copyOf(missingMethods));
+    }
+
+    private record ResolvedTargets(
+        @NotNull List<ResolvedTarget> targets,
+        @NotNull List<String> missingClasses,
+        @NotNull List<String> missingMethods
+    ) {
+    }
+
+    private record ResolvedTarget(
+        @NotNull String className,
+        @NotNull List<String> methodNames,
+        @Nullable Module module
+    ) {
     }
 }

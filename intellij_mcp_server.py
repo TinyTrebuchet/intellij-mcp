@@ -76,25 +76,23 @@ def _normalize_packages(packages: List[str]) -> List[str]:
     return deduped
 
 
-def _normalize_run_test_target(target: Union[str, List[str]]) -> str:
-    if isinstance(target, str):
-        normalized = target.strip()
-        if not normalized:
-            raise ValueError("target is required.")
-        return normalized
-
+def _normalize_run_test_targets(targets: List[str]) -> List[str]:
     values: List[str] = []
-    for raw in target:
+    for raw in targets:
         if raw is None:
             continue
         normalized = str(raw).strip()
         if normalized:
             values.append(normalized)
-    if not values:
-        raise ValueError("target is required.")
-    if len(values) == 1:
-        return values[0]
-    return ",".join(values)
+    deduped: List[str] = []
+    seen: Set[str] = set()
+    for value in values:
+        if value not in seen:
+            deduped.append(value)
+            seen.add(value)
+    if not deduped:
+        raise ValueError("targets must contain at least one test target.")
+    return deduped
 
 
 def _normalize_gradle_tasks(tasks: Union[str, List[str], None]) -> List[str]:
@@ -213,47 +211,41 @@ def intellij_gradle_tasks(projectPath: str, task: Union[str, List[str], None] = 
 
 @mcp.tool(
     description=(
-        "Queue a JUnit target run asynchronously. "
-        "target accepts: "
+        "Queue one or more JUnit targets asynchronously. "
+        "Each target may be: "
         "1) class: com.example.MyTest "
         "2) single method: com.example.MyTest#testMethod "
-        "3) grouped methods: [\"com.example.MyTest\", \"testA\", \"testB\"]."
+        "3) grouped methods in one class: com.example.MyTest,testA,testB. "
+        "Multiple targets may span multiple classes."
     )
 )
-def intellij_run_test(target: Union[str, List[str]], projectPath: str) -> Any:
-    normalized_target = _normalize_run_test_target(target)
-    params: List[Tuple[str, Any]] = [
-        ("target", normalized_target),
-        ("projectPath", _require_project_path(projectPath)),
-    ]
+def intellij_run_test(targets: List[str], projectPath: str) -> Any:
+    normalized_targets = _normalize_run_test_targets(targets)
+    params: List[Tuple[str, Any]] = [("target", target) for target in normalized_targets]
+    params.append(("projectPath", _require_project_path(projectPath)))
     return _http_call("/api/v1/commands/tests/run", params=params, method="GET")
 
 
 @mcp.tool(
     description=(
-        "Queue a JUnit target run with coverage asynchronously. "
-        "target format: com.example.MyTest or com.example.MyTest#method. "
+        "Queue one or more JUnit targets with coverage asynchronously. "
+        "Each target may be a class, class#method, or class,method1,method2. "
         "packages accepts package prefixes to scope reported coverage."
     )
 )
 def intellij_run_test_coverage(
-    target: str,
+    targets: List[str],
     packages: List[str],
     projectPath: str,
 ) -> Any:
-    normalized_target = target.strip()
-    if not normalized_target:
-        raise ValueError("target is required.")
-
+    normalized_targets = _normalize_run_test_targets(targets)
     normalized_packages = _normalize_packages(packages)
     if not normalized_packages:
         raise ValueError("packages must contain at least one package prefix.")
 
-    params: List[Tuple[str, Any]] = [
-        ("target", normalized_target),
-        ("packages", ",".join(normalized_packages)),
-        ("projectPath", _require_project_path(projectPath)),
-    ]
+    params: List[Tuple[str, Any]] = [("target", target) for target in normalized_targets]
+    params.append(("packages", ",".join(normalized_packages)))
+    params.append(("projectPath", _require_project_path(projectPath)))
     return _http_call("/api/v1/commands/tests/coverage", params=params, method="GET")
 
 
@@ -392,6 +384,33 @@ def intellij_find_usages(
         ("projectPath", _require_project_path(projectPath)),
     ]
     return _http_call("/api/v1/queries/usages", params=params, method="GET")
+
+
+@mcp.tool(
+    description=(
+        "Return IntelliJ source or decompiled text for a class inside a specific jar file. "
+        "Pass an absolute jarPath and fully-qualified class name."
+    )
+)
+def intellij_decompile_jar_class(
+    jarPath: str,
+    fqcn: str,
+    projectPath: str,
+) -> Any:
+    normalized_jar_path = jarPath.strip()
+    if not normalized_jar_path:
+        raise ValueError("jarPath is required.")
+
+    normalized_fqcn = fqcn.strip()
+    if not normalized_fqcn:
+        raise ValueError("fqcn is required.")
+
+    params: List[Tuple[str, Any]] = [
+        ("jarPath", normalized_jar_path),
+        ("fqcn", normalized_fqcn),
+        ("projectPath", _require_project_path(projectPath)),
+    ]
+    return _http_call("/api/v1/queries/decompile", params=params, method="GET")
 
 
 if __name__ == "__main__":

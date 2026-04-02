@@ -4,6 +4,7 @@ import com.spr.intellijmcp.core.BuildFixApplyResult;
 import com.spr.intellijmcp.core.ClassPathLookupResult;
 import com.spr.intellijmcp.core.CommandResult;
 import com.spr.intellijmcp.core.CommandTaskSnapshot;
+import com.spr.intellijmcp.core.DecompiledClassResult;
 import com.spr.intellijmcp.core.ImplementationLookupResult;
 import com.spr.intellijmcp.core.LintLookupResult;
 import com.spr.intellijmcp.core.UsageLookupResult;
@@ -26,6 +27,7 @@ import com.spr.intellijmcp.core.handlers.RunTestCommandHandler;
 import com.spr.intellijmcp.core.project.ProjectResolver;
 import com.spr.intellijmcp.core.psi.ClassPathLookupService;
 import com.spr.intellijmcp.core.psi.ImplementationLookupService;
+import com.spr.intellijmcp.core.psi.JarDecompileService;
 import com.spr.intellijmcp.core.psi.LintLookupService;
 import com.spr.intellijmcp.core.psi.UsageLookupService;
 import com.spr.intellijmcp.core.tasks.FileTaskStore;
@@ -47,6 +49,7 @@ public final class IdeApi {
     private final ImplementationLookupService implementationLookupService;
     private final UsageLookupService usageLookupService;
     private final LintLookupService lintLookupService;
+    private final JarDecompileService jarDecompileService;
     private final BuildFixService buildFixService;
 
     public IdeApi() {
@@ -56,6 +59,7 @@ public final class IdeApi {
         this.implementationLookupService = new ImplementationLookupService();
         this.usageLookupService = new UsageLookupService();
         this.lintLookupService = new LintLookupService();
+        this.jarDecompileService = new JarDecompileService();
         this.buildFixService = new BuildFixService();
 
         BuildService buildService = new BuildService();
@@ -83,9 +87,9 @@ public final class IdeApi {
         }
     }
 
-    public @NotNull CommandResult triggerRunTest(@Nullable Project preferredProject, @NotNull String targetExpression) {
+    public @NotNull CommandResult triggerRunTest(@Nullable Project preferredProject, @NotNull List<String> targetExpressions) {
         try {
-            CommandTaskSnapshot task = submitRunTestTask(preferredProject, targetExpression);
+            CommandTaskSnapshot task = submitRunTestTask(preferredProject, targetExpressions);
             return CommandResult.ok("Run test accepted. " + task.toPrettyLine());
         } catch (IllegalStateException | IllegalArgumentException exception) {
             return CommandResult.error(exception.getMessage());
@@ -102,9 +106,9 @@ public final class IdeApi {
 
     public @NotNull CommandTaskSnapshot submitRunTestTask(
         @Nullable Project preferredProject,
-        @NotNull String targetExpression
+        @NotNull List<String> targetExpressions
     ) {
-        return commandDispatcher.dispatch(new RunTestCommand(preferredProject, null, false, targetExpression));
+        return commandDispatcher.dispatch(new RunTestCommand(preferredProject, null, false, targetExpressions));
     }
 
     public @NotNull CommandTaskSnapshot submitRunTasksTask(@Nullable Project preferredProject) {
@@ -120,11 +124,11 @@ public final class IdeApi {
 
     public @NotNull CommandTaskSnapshot submitRunTestCoverageTask(
         @Nullable Project preferredProject,
-        @NotNull String targetExpression,
+        @NotNull List<String> targetExpressions,
         @NotNull List<String> packageFilters
     ) {
         return commandDispatcher.dispatch(
-            new RunTestCoverageCommand(preferredProject, null, false, targetExpression, packageFilters)
+            new RunTestCoverageCommand(preferredProject, null, false, targetExpressions, packageFilters)
         );
     }
 
@@ -138,9 +142,9 @@ public final class IdeApi {
 
     public @NotNull CommandTaskSnapshot submitRunTestTaskForProjectSelector(
         @NotNull String preferredProjectPath,
-        @NotNull String targetExpression
+        @NotNull List<String> targetExpressions
     ) {
-        return commandDispatcher.dispatch(new RunTestCommand(null, preferredProjectPath, true, targetExpression));
+        return commandDispatcher.dispatch(new RunTestCommand(null, preferredProjectPath, true, targetExpressions));
     }
 
     public @NotNull CommandTaskSnapshot submitRunTasksTaskForProjectSelector(@NotNull String preferredProjectPath) {
@@ -156,11 +160,11 @@ public final class IdeApi {
 
     public @NotNull CommandTaskSnapshot submitRunTestCoverageTaskForProjectSelector(
         @NotNull String preferredProjectPath,
-        @NotNull String targetExpression,
+        @NotNull List<String> targetExpressions,
         @NotNull List<String> packageFilters
     ) {
         return commandDispatcher.dispatch(
-            new RunTestCoverageCommand(null, preferredProjectPath, true, targetExpression, packageFilters)
+            new RunTestCoverageCommand(null, preferredProjectPath, true, targetExpressions, packageFilters)
         );
     }
 
@@ -272,6 +276,24 @@ public final class IdeApi {
     ) {
         Project project = projectResolver.resolve(null, preferredProjectPath, true);
         return lintLookupService.lookup(project, fqcnInputs, includeWarnings);
+    }
+
+    public @NotNull DecompiledClassResult decompileJarClass(
+        @Nullable Project preferredProject,
+        @NotNull String jarPath,
+        @NotNull String fqcn
+    ) {
+        Project project = projectResolver.resolve(preferredProject);
+        return jarDecompileService.decompile(project, jarPath, fqcn);
+    }
+
+    public @NotNull DecompiledClassResult decompileJarClassForProjectSelector(
+        @NotNull String preferredProjectPath,
+        @NotNull String jarPath,
+        @NotNull String fqcn
+    ) {
+        Project project = projectResolver.resolve(null, preferredProjectPath, true);
+        return jarDecompileService.decompile(project, jarPath, fqcn);
     }
 
     public @NotNull String getBuildFixConfigPath() {

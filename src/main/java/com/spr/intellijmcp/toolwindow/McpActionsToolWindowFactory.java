@@ -178,7 +178,7 @@ public final class McpActionsToolWindowFactory implements ToolWindowFactory, Dum
 
         Runnable submitAction = () -> {
             try {
-                CommandTaskSnapshot task = ideApi.submitRunTestTask(project, testTargetField.getText());
+                CommandTaskSnapshot task = ideApi.submitRunTestTask(project, List.of(testTargetField.getText()));
                 queueController.track(task);
             } catch (RuntimeException exception) {
                 showUiTaskError(project, "Run Test", exception);
@@ -197,7 +197,7 @@ public final class McpActionsToolWindowFactory implements ToolWindowFactory, Dum
             try {
                 CommandTaskSnapshot task = ideApi.submitRunTestCoverageTask(
                     project,
-                    testTargetField.getText(),
+                    List.of(testTargetField.getText()),
                     packageFilters
                 );
                 queueController.track(task);

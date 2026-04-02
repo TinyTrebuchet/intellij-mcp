@@ -27,9 +27,10 @@ public final class ImplementationLookupService {
         }
 
         return ReadAction.compute(() -> {
-            GlobalSearchScope scope = GlobalSearchScope.projectScope(project);
+            GlobalSearchScope targetResolutionScope = GlobalSearchScope.allScope(project);
+            GlobalSearchScope implementationSearchScope = GlobalSearchScope.projectScope(project);
             JavaPsiFacade psiFacade = JavaPsiFacade.getInstance(project);
-            PsiClass targetClass = psiFacade.findClass(normalizedFqcn, scope);
+            PsiClass targetClass = psiFacade.findClass(normalizedFqcn, targetResolutionScope);
             if (targetClass == null) {
                 return new ImplementationLookupResult(
                     project.getName(),
@@ -47,13 +48,13 @@ public final class ImplementationLookupService {
                     normalizedFqcn,
                     null,
                     Collections.emptyList(),
-                    "Target class resolved outside project content."
+                    "Target class resolved, but source path is unavailable."
                 );
             }
 
             List<ImplementationLookupResult.ImplementationEntry> implementationEntries = new ArrayList<>();
             Set<String> seenEntries = new LinkedHashSet<>();
-            ClassInheritorsSearch.search(targetClass, scope, true).forEach(implClass -> {
+            ClassInheritorsSearch.search(targetClass, implementationSearchScope, true).forEach(implClass -> {
                 String implementationFqcn = implClass.getQualifiedName();
                 if (implementationFqcn == null || implementationFqcn.isBlank()) {
                     return true;

@@ -23,12 +23,16 @@ final class ClassPathSupport {
     }
 
     static @Nullable String resolveRelativeVirtualPath(@NotNull Project project, @Nullable VirtualFile virtualFile) {
-        if (virtualFile == null || !"file".equals(virtualFile.getFileSystem().getProtocol())) {
+        if (virtualFile == null) {
             return null;
         }
         String basePath = project.getBasePath();
         if (basePath == null || basePath.isBlank()) {
-            return null;
+            return virtualFile.getPath();
+        }
+
+        if (!"file".equals(virtualFile.getFileSystem().getProtocol())) {
+            return virtualFile.getPath();
         }
 
         Path rootPath = Path.of(basePath).toAbsolutePath().normalize();
@@ -36,9 +40,9 @@ final class ClassPathSupport {
         try {
             Path relativePath = rootPath.relativize(classFilePath);
             String normalized = relativePath.toString().replace('\\', '/');
-            return normalized.startsWith("..") ? null : normalized;
+            return normalized.startsWith("..") ? virtualFile.getPath() : normalized;
         } catch (IllegalArgumentException invalidPathRoots) {
-            return null;
+            return virtualFile.getPath();
         }
     }
 }

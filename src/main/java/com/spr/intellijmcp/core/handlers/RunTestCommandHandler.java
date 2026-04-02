@@ -10,6 +10,8 @@ import com.spr.intellijmcp.core.test.JUnitRunService;
 import com.intellij.openapi.project.Project;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.List;
+
 public final class RunTestCommandHandler implements CommandHandler<RunTestCommand> {
     private final ProjectResolver projectResolver;
     private final TaskManager taskManager;
@@ -32,9 +34,13 @@ public final class RunTestCommandHandler implements CommandHandler<RunTestComman
 
     @Override
     public @NotNull CommandTaskSnapshot handle(@NotNull RunTestCommand command) {
-        String normalizedTarget = command.targetExpression().trim();
-        if (normalizedTarget.isEmpty()) {
-            throw new IllegalArgumentException("Target is required.");
+        List<String> normalizedTargets = command.targetExpressions().stream()
+            .map(String::trim)
+            .filter(value -> !value.isEmpty())
+            .distinct()
+            .toList();
+        if (normalizedTargets.isEmpty()) {
+            throw new IllegalArgumentException("At least one target is required.");
         }
 
         Project project = projectResolver.resolve(
@@ -45,8 +51,8 @@ public final class RunTestCommandHandler implements CommandHandler<RunTestComman
         return taskManager.submit(
             project,
             TaskType.RUN_TEST,
-            normalizedTarget,
-            taskContext -> jUnitRunService.run(project, normalizedTarget, taskContext)
+            String.join(" | ", normalizedTargets),
+            taskContext -> jUnitRunService.run(project, normalizedTargets, taskContext)
         );
     }
 }

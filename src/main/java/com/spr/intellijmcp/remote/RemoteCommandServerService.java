@@ -2,6 +2,7 @@ package com.spr.intellijmcp.remote;
 
 import com.spr.intellijmcp.core.ClassPathLookupResult;
 import com.spr.intellijmcp.core.CommandTaskSnapshot;
+import com.spr.intellijmcp.core.DecompiledClassResult;
 import com.spr.intellijmcp.core.ImplementationLookupResult;
 import com.spr.intellijmcp.core.JsonStrings;
 import com.spr.intellijmcp.core.LintLookupResult;
@@ -57,6 +58,7 @@ public final class RemoteCommandServerService implements Disposable {
     private static final String V1_IMPLEMENTATIONS_PATH = "/api/v1/queries/implementations";
     private static final String V1_LINTS_PATH = "/api/v1/queries/lints";
     private static final String V1_USAGES_PATH = "/api/v1/queries/usages";
+    private static final String V1_DECOMPILE_PATH = "/api/v1/queries/decompile";
     private static final String V1_PROJECT_IS_RUNNING_PATH = "/api/v1/projects/is-running";
 
     private final AtomicBoolean started = new AtomicBoolean(false);
@@ -271,6 +273,13 @@ public final class RemoteCommandServerService implements Disposable {
             return handleUsages(queryParams);
         }
 
+        if (V1_DECOMPILE_PATH.equals(rawPath)) {
+            if (!isMethod(request, "GET", "POST")) {
+                return jsonError(405, "Only GET or POST are supported.");
+            }
+            return handleDecompile(queryParams);
+        }
+
         if (V1_PROJECT_IS_RUNNING_PATH.equals(rawPath)) {
             if (!isMethod(request, "GET", "POST")) {
                 return jsonError(405, "Only GET or POST are supported.");
@@ -345,16 +354,16 @@ public final class RemoteCommandServerService implements Disposable {
         if (projectPath == null) {
             return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
         }
-        String testTarget = extractRunTestTarget(queryParams);
-        if (testTarget == null || testTarget.isBlank()) {
+        List<String> testTargets = extractRunTestTargets(queryParams);
+        if (testTargets.isEmpty()) {
             return jsonError(
                 400,
-                "Missing test target. Use /api/v1/commands/tests/run?target=<fqcn[#method]>."
+                "Missing test targets. Use /api/v1/commands/tests/run?target=<fqcn[#method]> and repeat target as needed."
             );
         }
 
         try {
-            CommandTaskSnapshot task = ideApi().submitRunTestTaskForProjectSelector(projectPath, testTarget);
+            CommandTaskSnapshot task = ideApi().submitRunTestTaskForProjectSelector(projectPath, testTargets);
             return jsonResponse(202, task.toJson());
         } catch (NoSuchElementException exception) {
             return jsonError(404, exception.getMessage());
@@ -370,11 +379,11 @@ public final class RemoteCommandServerService implements Disposable {
         if (projectPath == null) {
             return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
         }
-        String testTarget = extractRunTestTarget(queryParams);
-        if (testTarget == null || testTarget.isBlank()) {
+        List<String> testTargets = extractRunTestTargets(queryParams);
+        if (testTargets.isEmpty()) {
             return jsonError(
                 400,
-                "Missing test target. Use /api/v1/commands/tests/coverage?target=<fqcn[#method]>&packages=<csv>."
+                "Missing test targets. Use /api/v1/commands/tests/coverage?target=<fqcn[#method]>&packages=<csv> and repeat target as needed."
             );
         }
 
@@ -389,7 +398,7 @@ public final class RemoteCommandServerService implements Disposable {
         try {
             CommandTaskSnapshot task = ideApi().submitRunTestCoverageTaskForProjectSelector(
                 projectPath,
-                testTarget,
+                testTargets,
                 packageFilters
             );
             return jsonResponse(202, task.toJson());
@@ -503,6 +512,32 @@ public final class RemoteCommandServerService implements Disposable {
         }
     }
 
+    private @NotNull HttpResponse handleDecompile(@NotNull QueryParams queryParams) {
+        String projectPath = extractRequiredProjectPath(queryParams);
+        if (projectPath == null) {
+            return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
+        }
+        String jarPath = firstNonBlank(queryParams.first("jarPath"), queryParams.first("jar"));
+        if (jarPath == null) {
+            return jsonError(400, "Missing jarPath. Use ?jarPath=<absoluteJarPath>&fqcn=<fullyQualifiedClassName>.");
+        }
+        String fqcn = firstNonBlank(queryParams.first("fqcn"), queryParams.first("class"), queryParams.first("name"));
+        if (fqcn == null) {
+            return jsonError(400, "Missing fqcn. Use ?jarPath=<absoluteJarPath>&fqcn=<fullyQualifiedClassName>.");
+        }
+
+        try {
+            DecompiledClassResult result = ideApi().decompileJarClassForProjectSelector(projectPath, jarPath, fqcn);
+            return jsonResponse(200, result.toJson());
+        } catch (NoSuchElementException exception) {
+            return jsonError(404, exception.getMessage());
+        } catch (IllegalStateException exception) {
+            return jsonError(409, exception.getMessage());
+        } catch (IllegalArgumentException exception) {
+            return jsonError(400, exception.getMessage());
+        }
+    }
+
     private @NotNull HttpResponse handleProjectIsRunning(@NotNull QueryParams queryParams) {
         String projectPath = extractRequiredProjectPath(queryParams);
         if (projectPath == null) {
@@ -591,18 +626,31 @@ public final class RemoteCommandServerService implements Disposable {
         }
     }
 
-    private static @Nullable String extractRunTestTarget(@NotNull QueryParams queryParams) {
-        String fromQuery = firstNonBlank(
-            queryParams.first("target"),
-            queryParams.first("name")
-        );
-        if (fromQuery != null) {
-            return fromQuery.trim();
+    private static @NotNull List<String> extractRunTestTargets(@NotNull QueryParams queryParams) {
+        LinkedHashSet<String> targets = new LinkedHashSet<>();
+        for (String value : queryParams.values("target")) {
+            addExplicitTargetValues(targets, value);
+        }
+        for (String value : queryParams.values("targets")) {
+            addExplicitTargetValues(targets, value);
+        }
+        for (String value : queryParams.values("name")) {
+            addExplicitTargetValues(targets, value);
         }
 
-        String className = firstNonBlank(queryParams.first("class"));
-        if (className == null) {
-            return null;
+        if (!targets.isEmpty()) {
+            return new ArrayList<>(targets);
+        }
+
+        LinkedHashSet<String> classNames = new LinkedHashSet<>();
+        for (String value : queryParams.values("class")) {
+            addLookupValues(classNames, value);
+        }
+        for (String value : queryParams.values("classes")) {
+            addLookupValues(classNames, value);
+        }
+        if (classNames.isEmpty()) {
+            return List.of();
         }
 
         LinkedHashSet<String> methodNames = new LinkedHashSet<>();
@@ -614,12 +662,18 @@ public final class RemoteCommandServerService implements Disposable {
         }
 
         if (methodNames.isEmpty()) {
-            return className.trim();
+            return new ArrayList<>(classNames);
         }
-        if (methodNames.size() == 1) {
-            return className.trim() + "#" + methodNames.iterator().next();
+
+        List<String> combinedTargets = new ArrayList<>();
+        for (String className : classNames) {
+            if (methodNames.size() == 1) {
+                combinedTargets.add(className + "#" + methodNames.iterator().next());
+                continue;
+            }
+            combinedTargets.add(className + "," + String.join(",", methodNames));
         }
-        return className.trim() + "," + String.join(",", methodNames);
+        return combinedTargets;
     }
 
     private static @Nullable String extractGradleTasksExpression(@NotNull QueryParams queryParams) {
@@ -693,6 +747,16 @@ public final class RemoteCommandServerService implements Disposable {
             if (!normalized.isEmpty()) {
                 values.add(normalized);
             }
+        }
+    }
+
+    private static void addExplicitTargetValues(@NotNull LinkedHashSet<String> values, @Nullable String rawValue) {
+        if (rawValue == null || rawValue.isBlank()) {
+            return;
+        }
+        String normalized = rawValue.trim();
+        if (!normalized.isEmpty()) {
+            values.add(normalized);
         }
     }
 

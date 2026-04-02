@@ -10,7 +10,7 @@ public record RunTestCoverageCommand(
     @Nullable Project preferredProject,
     @Nullable String preferredProjectPath,
     boolean requireExplicitWhenAmbiguous,
-    @NotNull String targetExpression,
+    @NotNull List<String> targetExpressions,
     @NotNull List<String> packageFilters
 ) implements IdeCommand {
 }
