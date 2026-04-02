@@ -358,6 +358,33 @@ def intellij_run_test_coverage(
 
 @mcp.tool(
     description=(
+        "Run IntelliJ Reformat Code on a file or a specific 1-based line range. "
+        "Returns success/failure metadata after formatting."
+    )
+)
+def intellij_reformat_code(
+    filePath: str,
+    projectPath: str,
+    startLine: Optional[int] = None,
+    endLine: Optional[int] = None,
+) -> Any:
+    normalized_file_path = filePath.strip()
+    if not normalized_file_path:
+        raise ValueError("filePath is required.")
+
+    params: List[Tuple[str, Any]] = [
+        ("filePath", normalized_file_path),
+        ("projectPath", _require_project_path(projectPath)),
+    ]
+    if startLine is not None:
+        params.append(("startLine", startLine))
+    if endLine is not None:
+        params.append(("endLine", endLine))
+    return _http_call("/api/v1/commands/reformat", params=params, method="POST")
+
+
+@mcp.tool(
+    description=(
         "Get task status by taskId. Supports optional long-polling via waitMs/pollMs."
     )
 )

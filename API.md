@@ -78,7 +78,30 @@ Behavior:
 Example:
 `/api/v1/commands/tests/coverage?target=com.example.FooTest%23testA&target=com.example.BarTest&packages=com.example.service,com.example.core`
 
-### 6) Query Task Status
+### 6) Reformat Code
+
+- **Method:** `GET` or `POST`
+- **Path:** `/api/v1/commands/reformat`
+- **Behavior:** Runs IntelliJ Reformat Code on a file or a specific 1-based line range.
+- **Required query params:**
+  - `projectPath` (or `basePath`): absolute IntelliJ project base path.
+  - `filePath` (or `file`): absolute path or project-relative path to the file.
+- **Optional query params:**
+  - `startLine`
+  - `endLine`
+
+Response fields:
+- `filePath`
+- `relativePath`
+- `startLine`
+- `endLine`
+- `reformatted`
+- `statusMessage`
+
+Example:
+`/api/v1/commands/reformat?projectPath=/Users/me/repos/app&filePath=src/main/java/com/example/Foo.java&startLine=10&endLine=40`
+
+### 7) Query Task Status
 
 - **Method:** `GET`
 - **Path:** `/api/v1/tasks/<taskId>`
@@ -88,7 +111,7 @@ Example:
 
 Use this endpoint to implement non-blocking orchestration from MCP clients.
 
-### 7) Fetch Coverage Report For Task
+### 8) Fetch Coverage Report For Task
 
 - **Method:** `GET`
 - **Path:** `/api/v1/tasks/<taskId>/coverage`
@@ -98,7 +121,7 @@ Status codes:
 - `404`: task not found, or coverage report was not generated.
 - `409`: task exists but is still running/queued.
 
-### 8) Lookup Class Paths (Non-Queued)
+### 9) Lookup Class Paths (Non-Queued)
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/queries/classpaths`
@@ -115,7 +138,7 @@ Notes:
 Example:
 `/api/v1/queries/classpaths?fqcns=com.spr.intellijmcp.core.facade.IdeApi,com.example.MissingClass`
 
-### 9) Find Implementations (Non-Queued)
+### 10) Find Implementations (Non-Queued)
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/queries/implementations`
@@ -133,7 +156,7 @@ Notes:
 Example:
 `/api/v1/queries/implementations?fqcn=com.spr.intellijmcp.core.facade.IdeApi`
 
-### 10) Find Lints (Non-Queued)
+### 11) Find Lints (Non-Queued)
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/queries/lints`
@@ -152,7 +175,7 @@ Response entries contain:
 - `lints[]` with `severity`, `line`, `column`, `message`
 - `statusMessage` (for unresolved classes/files)
 
-### 11) Find Usages (Non-Queued, paginated)
+### 12) Find Usages (Non-Queued, paginated)
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/queries/usages`
@@ -182,7 +205,7 @@ Notes:
 - If only `class#method` is provided, first matching method is used.
 - For `class=<fqcn>&method=<name>`, you can optionally pass `params=<type1,type2,...>` for overload selection.
 
-### 12) Check Project Operability (Remote MCPs)
+### 13) Check Project Operability (Remote MCPs)
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/projects/is-running`
@@ -197,7 +220,7 @@ Response:
 Example:
 `/api/v1/projects/is-running?projectPath=/Users/me/repos/my-project`
 
-### 13) Decompile Class From Jar
+### 14) Decompile Class From Jar
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/queries/decompile`
@@ -218,7 +241,7 @@ Response fields:
 Example:
 `/api/v1/queries/decompile?projectPath=/Users/me/repos/app&jarPath=/Users/me/.gradle/caches/modules-2/files-2.1/com.google.guava/guava/33.2.1-jre/guava-33.2.1-jre.jar&fqcn=com.google.common.collect.ImmutableList`
 
-### 14) Cancel Queued Task
+### 15) Cancel Queued Task
 
 - **Method:** `GET` or `POST`
 - **Path:** `/api/v1/tasks/<taskId>:cancel`

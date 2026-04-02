@@ -7,6 +7,7 @@ import com.spr.intellijmcp.core.CommandTaskSnapshot;
 import com.spr.intellijmcp.core.DecompiledClassResult;
 import com.spr.intellijmcp.core.ImplementationLookupResult;
 import com.spr.intellijmcp.core.LintLookupResult;
+import com.spr.intellijmcp.core.ReformatCodeResult;
 import com.spr.intellijmcp.core.UsageLookupResult;
 import com.spr.intellijmcp.core.commands.BuildCommand;
 import com.spr.intellijmcp.core.commands.RunTestCoverageCommand;
@@ -29,6 +30,7 @@ import com.spr.intellijmcp.core.psi.ClassPathLookupService;
 import com.spr.intellijmcp.core.psi.ImplementationLookupService;
 import com.spr.intellijmcp.core.psi.JarDecompileService;
 import com.spr.intellijmcp.core.psi.LintLookupService;
+import com.spr.intellijmcp.core.psi.ReformatCodeService;
 import com.spr.intellijmcp.core.psi.UsageLookupService;
 import com.spr.intellijmcp.core.tasks.FileTaskStore;
 import com.spr.intellijmcp.core.tasks.TaskManager;
@@ -50,6 +52,7 @@ public final class IdeApi {
     private final UsageLookupService usageLookupService;
     private final LintLookupService lintLookupService;
     private final JarDecompileService jarDecompileService;
+    private final ReformatCodeService reformatCodeService;
     private final BuildFixService buildFixService;
 
     public IdeApi() {
@@ -60,6 +63,7 @@ public final class IdeApi {
         this.usageLookupService = new UsageLookupService();
         this.lintLookupService = new LintLookupService();
         this.jarDecompileService = new JarDecompileService();
+        this.reformatCodeService = new ReformatCodeService();
         this.buildFixService = new BuildFixService();
 
         BuildService buildService = new BuildService();
@@ -294,6 +298,26 @@ public final class IdeApi {
     ) {
         Project project = projectResolver.resolve(null, preferredProjectPath, true);
         return jarDecompileService.decompile(project, jarPath, fqcn);
+    }
+
+    public @NotNull ReformatCodeResult reformatCode(
+        @Nullable Project preferredProject,
+        @NotNull String filePath,
+        @Nullable Integer startLine,
+        @Nullable Integer endLine
+    ) {
+        Project project = projectResolver.resolve(preferredProject);
+        return reformatCodeService.reformat(project, filePath, startLine, endLine);
+    }
+
+    public @NotNull ReformatCodeResult reformatCodeForProjectSelector(
+        @NotNull String preferredProjectPath,
+        @NotNull String filePath,
+        @Nullable Integer startLine,
+        @Nullable Integer endLine
+    ) {
+        Project project = projectResolver.resolve(null, preferredProjectPath, true);
+        return reformatCodeService.reformat(project, filePath, startLine, endLine);
     }
 
     public @NotNull String getBuildFixConfigPath() {

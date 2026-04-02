@@ -6,6 +6,7 @@ import com.spr.intellijmcp.core.DecompiledClassResult;
 import com.spr.intellijmcp.core.ImplementationLookupResult;
 import com.spr.intellijmcp.core.JsonStrings;
 import com.spr.intellijmcp.core.LintLookupResult;
+import com.spr.intellijmcp.core.ReformatCodeResult;
 import com.spr.intellijmcp.core.UsageLookupResult;
 import com.spr.intellijmcp.core.facade.IdeApi;
 import com.spr.intellijmcp.core.test.CoverageArtifactPaths;
@@ -53,6 +54,7 @@ public final class RemoteCommandServerService implements Disposable {
     private static final String V1_RUN_TASKS_PATH = "/api/v1/commands/tasks/run";
     private static final String V1_RUN_TEST_PATH = "/api/v1/commands/tests/run";
     private static final String V1_RUN_TEST_COVERAGE_PATH = "/api/v1/commands/tests/coverage";
+    private static final String V1_REFORMAT_PATH = "/api/v1/commands/reformat";
     private static final String V1_TASKS_PREFIX = "/api/v1/tasks/";
     private static final String V1_CLASSPATHS_PATH = "/api/v1/queries/classpaths";
     private static final String V1_IMPLEMENTATIONS_PATH = "/api/v1/queries/implementations";
@@ -245,6 +247,13 @@ public final class RemoteCommandServerService implements Disposable {
             return handleRunTestCoverage(queryParams);
         }
 
+        if (V1_REFORMAT_PATH.equals(rawPath)) {
+            if (!isMethod(request, "POST", "GET")) {
+                return jsonError(405, "Only GET or POST are supported.");
+            }
+            return handleReformat(queryParams);
+        }
+
         if (V1_CLASSPATHS_PATH.equals(rawPath)) {
             if (!isMethod(request, "GET", "POST")) {
                 return jsonError(405, "Only GET or POST are supported.");
@@ -402,6 +411,29 @@ public final class RemoteCommandServerService implements Disposable {
                 packageFilters
             );
             return jsonResponse(202, task.toJson());
+        } catch (NoSuchElementException exception) {
+            return jsonError(404, exception.getMessage());
+        } catch (IllegalStateException exception) {
+            return jsonError(409, exception.getMessage());
+        } catch (IllegalArgumentException exception) {
+            return jsonError(400, exception.getMessage());
+        }
+    }
+
+    private @NotNull HttpResponse handleReformat(@NotNull QueryParams queryParams) {
+        String projectPath = extractRequiredProjectPath(queryParams);
+        if (projectPath == null) {
+            return jsonError(400, "Missing required projectPath. Use ?projectPath=<absoluteProjectPath>.");
+        }
+        String filePath = firstNonBlank(queryParams.first("filePath"), queryParams.first("file"));
+        if (filePath == null) {
+            return jsonError(400, "Missing filePath. Use ?filePath=<absoluteOrProjectRelativePath>.");
+        }
+        Integer startLine = parseOptionalPositiveInt(queryParams.first("startLine"));
+        Integer endLine = parseOptionalPositiveInt(queryParams.first("endLine"));
+        try {
+            ReformatCodeResult result = ideApi().reformatCodeForProjectSelector(projectPath, filePath, startLine, endLine);
+            return jsonResponse(200, result.toJson());
         } catch (NoSuchElementException exception) {
             return jsonError(404, exception.getMessage());
         } catch (IllegalStateException exception) {
@@ -820,6 +852,17 @@ public final class RemoteCommandServerService implements Disposable {
         }
         if (parsed > Integer.MAX_VALUE) {
             return Integer.MAX_VALUE;
+        }
+        return (int) parsed;
+    }
+
+    private static @Nullable Integer parseOptionalPositiveInt(@Nullable String rawValue) {
+        if (rawValue == null || rawValue.isBlank()) {
+            return null;
+        }
+        long parsed = parseLongParam(rawValue, -1L);
+        if (parsed <= 0L || parsed > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Line values must be positive integers.");
         }
         return (int) parsed;
     }
