@@ -8,14 +8,21 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.PsiClassOwner;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiManager;
 import com.intellij.psi.codeStyle.CodeStyleManager;
+import com.intellij.psi.codeStyle.CodeStyleSettings;
+import com.intellij.psi.codeStyle.CodeStyleSettingsManager;
+import com.intellij.psi.codeStyle.CommonCodeStyleSettings;
+import com.intellij.psi.codeStyle.JavaCodeStyleManager;
 import com.spr.intellijmcp.core.ReformatCodeResult;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -60,7 +67,10 @@ public final class ReformatCodeService {
         WriteCommandAction.runWriteCommandAction(project, "Reformat Code", null, () -> {
             PsiDocumentManager documentManager = PsiDocumentManager.getInstance(project);
             documentManager.commitDocument(target.document());
-            CodeStyleManager.getInstance(project).reformatText(target.psiFile(), List.of(target.range()));
+            runOptimizeImports(project, target.psiFile());
+            runRearrangeCode(project, target.psiFile());
+            runCodeCleanup(project, target.psiFile());
+            reformatWithoutKeepingLineBreaks(project, target.psiFile(), target.range());
             documentManager.doPostponedOperationsAndUnblockDocument(target.document());
             documentManager.commitDocument(target.document());
             FileDocumentManager.getInstance().saveDocument(target.document());
@@ -148,6 +158,94 @@ public final class ReformatCodeService {
     ) {
         String statusMessage = message == null || message.isBlank() ? "Reformat failed." : message;
         return new ReformatCodeResult(project.getName(), filePath, null, startLine, endLine, false, statusMessage);
+    }
+
+    private static void runOptimizeImports(@NotNull Project project, @NotNull PsiFile psiFile) {
+        if (psiFile instanceof PsiClassOwner) {
+            JavaCodeStyleManager.getInstance(project).optimizeImports(psiFile);
+        }
+    }
+
+    private static void reformatWithoutKeepingLineBreaks(
+        @NotNull Project project,
+        @NotNull PsiFile psiFile,
+        @NotNull TextRange range
+    ) {
+        CodeStyleSettingsManager settingsManager = CodeStyleSettingsManager.getInstance(project);
+        CodeStyleSettings originalSettings = settingsManager.getCurrentSettings();
+        CodeStyleSettings temporarySettings = originalSettings.clone();
+        CommonCodeStyleSettings commonSettings = temporarySettings.getCommonSettings(psiFile.getLanguage());
+        commonSettings.KEEP_LINE_BREAKS = false;
+        settingsManager.setTemporarySettings(temporarySettings);
+        try {
+            CodeStyleManager.getInstance(project).reformatText(psiFile, List.of(range));
+        } finally {
+            settingsManager.dropTemporarySettings();
+        }
+    }
+
+    private static void runRearrangeCode(@NotNull Project project, @NotNull PsiFile psiFile) {
+        invokeProcessor("com.intellij.codeInsight.actions.RearrangeCodeProcessor", project, psiFile);
+    }
+
+    private static void runCodeCleanup(@NotNull Project project, @NotNull PsiFile psiFile) {
+        invokeProcessor("com.intellij.codeInsight.actions.CodeCleanupCodeProcessor", project, psiFile);
+    }
+
+    private static void invokeProcessor(
+        @NotNull String className,
+        @NotNull Project project,
+        @NotNull PsiFile psiFile
+    ) {
+        try {
+            Class<?> processorClass = Class.forName(className);
+            Object processor = newProcessorInstance(processorClass, project, psiFile);
+            if (processor == null) {
+                return;
+            }
+
+            Method runMethod = findNoArgMethod(processorClass, "run");
+            if (runMethod != null) {
+                runMethod.invoke(processor);
+                return;
+            }
+            Method processMethod = findNoArgMethod(processorClass, "process");
+            if (processMethod != null) {
+                processMethod.invoke(processor);
+            }
+        } catch (ReflectiveOperationException ignored) {
+            // Best-effort: processor APIs vary by IntelliJ platform version.
+        }
+    }
+
+    private static @Nullable Object newProcessorInstance(
+        @NotNull Class<?> processorClass,
+        @NotNull Project project,
+        @NotNull PsiFile psiFile
+    ) throws ReflectiveOperationException {
+        for (Constructor<?> constructor : processorClass.getConstructors()) {
+            Class<?>[] parameterTypes = constructor.getParameterTypes();
+            if (parameterTypes.length == 2
+                && Project.class.isAssignableFrom(parameterTypes[0])
+                && PsiFile.class.isAssignableFrom(parameterTypes[1])) {
+                return constructor.newInstance(project, psiFile);
+            }
+            if (parameterTypes.length == 3
+                && Project.class.isAssignableFrom(parameterTypes[0])
+                && PsiFile.class.isAssignableFrom(parameterTypes[1])
+                && Runnable.class.isAssignableFrom(parameterTypes[2])) {
+                return constructor.newInstance(project, psiFile, null);
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable Method findNoArgMethod(@NotNull Class<?> targetClass, @NotNull String methodName) {
+        try {
+            return targetClass.getMethod(methodName);
+        } catch (NoSuchMethodException ignored) {
+            return null;
+        }
     }
 
     private record ReformatTarget(
